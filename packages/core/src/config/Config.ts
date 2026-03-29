@@ -50,17 +50,17 @@ export class Config {
     return {
       ...this.globalConfig,
       ...this.workspaceConfig,
-    };
+    } as WorkspaceConfig;
   }
 
   /** Get workspace config only (without global merge). */
   getWorkspace(): WorkspaceConfig {
-    return { ...this.workspaceConfig };
+    return { ...this.workspaceConfig } as WorkspaceConfig;
   }
 
   /** Get global config only (without workspace merge). */
   getGlobal(): GlobalConfig {
-    return { ...this.globalConfig };
+    return { ...this.globalConfig } as GlobalConfig;
   }
 
   /**
