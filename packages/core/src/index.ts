@@ -264,3 +264,16 @@ export {
   setProcessRegistry,
   getProcessRegistry,
 } from './tools/process-tools.js';
+
+// --- Triggers ---
+export { TriggerDaemon } from './triggers/TriggerDaemon.js';
+export { TriggerRegistry } from './triggers/TriggerRegistry.js';
+export type { TriggerType } from './triggers/TriggerType.js';
+export type { TriggerEntry, TriggerAction, TriggerOnError } from './triggers/TriggerEntry.js';
+export { TriggerEntrySchema, TriggerActionSchema, TriggerOnErrorSchema } from './triggers/TriggerEntry.js';
+export { cronTrigger } from './triggers/built-in/cron.js';
+export { delayTrigger } from './triggers/built-in/delay.js';
+export { inboxMessageTrigger } from './triggers/built-in/inbox-message.js';
+export { loadWorkspaceTriggerTypes } from './triggers/workspace-trigger-loader.js';
+export { WorkspaceToolLoader } from './tools/WorkspaceToolLoader.js';
+export { createTriggerTools } from './tools/trigger-tools.js';
