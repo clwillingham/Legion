@@ -19,6 +19,14 @@ import { fileTools } from '../tools/file-tools.js';
 import { processTools } from '../tools/process-tools.js';
 import { approvalTools } from '../tools/approval-tools.js';
 import { PendingApprovalRegistry } from '../authorization/PendingApprovalRegistry.js';
+import { WorkspaceToolLoader } from '../tools/WorkspaceToolLoader.js';
+import { TriggerRegistry } from '../triggers/TriggerRegistry.js';
+import { TriggerDaemon } from '../triggers/TriggerDaemon.js';
+import { createTriggerTools } from '../tools/trigger-tools.js';
+import { cronTrigger } from '../triggers/built-in/cron.js';
+import { delayTrigger } from '../triggers/built-in/delay.js';
+import { inboxMessageTrigger } from '../triggers/built-in/inbox-message.js';
+import { loadWorkspaceTriggerTypes } from '../triggers/workspace-trigger-loader.js';
 
 /**
  * Workspace — the root context for a Legion project.
@@ -45,6 +53,9 @@ export class Workspace {
    * One instance per Workspace, shared across all sessions and contexts.
    */
   readonly pendingApprovalRegistry: PendingApprovalRegistry;
+
+  private triggerRegistry: TriggerRegistry | null = null;
+  private triggerDaemon: TriggerDaemon | null = null;
 
   constructor(root: string) {
     this.root = resolve(root);
@@ -80,6 +91,41 @@ export class Workspace {
 
     // Register all built-in tools
     this.registerBuiltinTools();
+
+    // Load workspace tools from the configured toolsDir
+    const toolsDir = resolve(this.root, this.config.get('toolsDir') ?? './tools');
+    const toolLoader = new WorkspaceToolLoader(toolsDir, this.toolRegistry);
+    await toolLoader.load();
+
+    // Start trigger daemon if enabled
+    const daemonConfig = this.config.get('triggerDaemon');
+    if (daemonConfig?.enabled) {
+      const registryPath = resolve(this.root, daemonConfig.registryPath);
+      const triggersDir = resolve(this.root, this.config.get('triggersDir') ?? './triggers');
+      const customTriggerTypes = await loadWorkspaceTriggerTypes(triggersDir);
+      const allTypes = [cronTrigger, delayTrigger, inboxMessageTrigger, ...customTriggerTypes];
+
+      this.triggerRegistry = new TriggerRegistry(registryPath);
+      this.triggerDaemon = new TriggerDaemon({
+        registry: this.triggerRegistry,
+        triggerTypes: allTypes,
+        onAction: async (_action, _event) => {
+          // Daemon-triggered agent invocations — to be wired by the consuming
+          // application (e.g. CLI) by overriding or extending Workspace.
+        },
+        daemonTickMs: daemonConfig.daemonTickMs,
+      });
+
+      const knownTypes = allTypes.map(t => t.name);
+      const { registerTrigger, cancelTrigger, listTriggers, updateTrigger } =
+        createTriggerTools(this.triggerRegistry, knownTypes);
+      this.toolRegistry.register(registerTrigger);
+      this.toolRegistry.register(cancelTrigger);
+      this.toolRegistry.register(listTriggers);
+      this.toolRegistry.register(updateTrigger);
+
+      await this.triggerDaemon.start();
+    }
 
     // Create default participants if this is a fresh workspace
     if (!options?.skipDefaults) {
@@ -165,6 +211,13 @@ export class Workspace {
     ].join('\n');
 
     await writeFile(gitignorePath, content, 'utf-8');
+  }
+
+  /**
+   * Shut down the workspace — stops the trigger daemon if running.
+   */
+  async shutdown(): Promise<void> {
+    await this.triggerDaemon?.stop();
   }
 
   /**
