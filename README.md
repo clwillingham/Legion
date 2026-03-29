@@ -159,6 +159,7 @@ Rejected tool calls don't crash the agent — it receives the rejection as a too
 |---|---|
 | `@legion-collective/core` | The engine — participants, sessions, conversations, runtimes, tools, providers, authorization. Zero UI concerns. |
 | `@legion-collective/cli` | CLI entry point & interactive REPL. Provides `REPLRuntime` for terminal-based human participation. |
+| `@legion-collective/server` | Fastify HTTP + WebSocket server. Serves the Vue 3 SPA and bridges the EventBus to WebSocket clients for real-time updates. |
 
 ### Key Abstractions
 
@@ -171,6 +172,8 @@ Rejected tool calls don't crash the agent — it receives the rejection as a too
 | **Tool** | A capability available to participants. All tools share the same interface. The Communicate tool is "just another tool." |
 | **RuntimeRegistry** | Maps participant types to runtime factories. UI packages register their own runtimes. |
 | **EventBus** | Internal event emitter. The CLI subscribes for display; a future web UI would subscribe via WebSocket. |
+| **TriggerDaemon** | Runs active triggers as async generators. Fires agent invocations when conditions are met, with exponential backoff retry on error. |
+| **WorkspaceToolLoader** | Scans `./tools/` for `.js`/`.mjs` files and registers them as tools at workspace init, alongside built-in tools. |
 
 ---
 
@@ -212,6 +215,14 @@ Rejected tool calls don't crash the agent — it receives the rejection as a too
 | `list_conversations` | List conversations in the current session |
 | `list_models` | List configured providers and models |
 | `search_history` | Search across conversation message history |
+
+### Trigger Management
+| Tool | Description |
+|---|---|
+| `register_trigger` | Register a new trigger (cron, delay, inbox_message, or custom type) |
+| `cancel_trigger` | Remove a trigger by id |
+| `list_triggers` | List all registered triggers and their status |
+| `update_trigger` | Update a trigger's config, action, or active state |
 
 ---
 
@@ -277,7 +288,8 @@ packages/
       collective/              # Participant types, Collective CRUD, default factories
       communication/           # Message, Conversation (with locking), Session
       runtime/                 # ParticipantRuntime, AgentRuntime, MockRuntime, ToolExecutor
-      tools/                   # Tool interface, ToolRegistry, 21 built-in tools
+      tools/                   # Tool interface, ToolRegistry, WorkspaceToolLoader, built-in tools
+      triggers/                # TriggerType, TriggerEntry, TriggerRegistry, TriggerDaemon, built-ins
       providers/               # LLM adapters (Anthropic, OpenAI, OpenRouter) + MessageTranslator
       config/                  # Layered config with Zod schemas
       workspace/               # Workspace discovery/init, Storage (JSON persistence)
@@ -287,9 +299,21 @@ packages/
 
   cli/                         # @legion-collective/cli — terminal interface
     src/
-      commands/                # CLI commands (init, start, config, collective)
+      commands/                # CLI commands (init, start, config, collective, serve)
       repl/                    # REPL loop, REPLRuntime, event-driven display
       approval/                # Terminal-based approve/reject prompts
+
+  server/                      # @legion-collective/server — web server
+    src/
+      routes/                  # REST API route handlers
+      runtime/                 # WebRuntime for browser users
+      websocket/               # WebSocket manager + EventBus bridge
+    web/                       # Vue 3 SPA (separate npm project)
+      src/
+        views/                 # Page-level components
+        components/            # Reusable UI components
+        composables/           # Vue composables (state + API calls)
+        router/                # Vue Router config
 ```
 
 ### Workspace Directory (`.legion/`)
@@ -305,6 +329,8 @@ packages/
     session-2026-02-27/
       user__ur-agent.json      # Conversation: user → ur-agent
       ur-agent__coder.json     # Conversation: ur-agent → coder
+  triggers/
+    registry.json              # Trigger registry (git-ignored)
   .gitignore                   # Ignores sessions/, tracks collective/ and config
 ```
 
@@ -352,13 +378,51 @@ The test strategy uses `MockRuntime` (scripted responses, no LLM calls) and `Moc
 | Phase | Status | Description |
 |---|---|---|
 | **Phase 1: Core Engine** | ✅ Complete | Sessions, conversations, runtimes, tools, providers, authorization, CLI/REPL |
-| **Phase 2: Process & Files** | 🟡 Partial | Enhanced file tools done; process management (shell exec, background processes) planned |
-| **Phase 3: Authorization** | 📋 Planned | Granular scoping, delegated approval authority, approval logging |
-| **Phase 4: Web Interface** | 📋 Planned | Vue.js SPA with WebSocket-driven real-time updates |
+| **Phase 2: Process Management** | ✅ Complete | Shell process spawn, background processes, output streaming |
+| **Phase 3: Authorization** | ✅ Complete | Granular tool policies, delegated approval authority, approval logging |
+| **Phase 4: Web Interface** | ✅ Complete | Vue 3 SPA, Fastify server, WebSocket bridge, 7 views |
+| **Triggers & Custom Tools** | ✅ Complete | Cron/delay/inbox triggers, trigger daemon, workspace tool loader |
 | **Phase 5: Learning & Memory** | 📋 Planned | Cross-session knowledge, conversation search, dynamic system prompts |
 | **Phase 6: Advanced** | 📋 Planned | Local models (Ollama), web browsing, plugin system, multi-user |
 
 See [docs/implementation-plan.md](docs/implementation-plan.md) for detailed milestone tracking.
+
+---
+
+## Custom Tools
+
+Agents can access tools you define in `./tools/` — JavaScript files that export a `Tool` object with `name`, `description`, `parameters`, and `execute`. Custom tools are loaded at workspace startup and participate in the same authorization system as built-in tools.
+
+See [docs/guides/custom-tools.md](docs/guides/custom-tools.md) for a full guide.
+
+---
+
+## Triggers
+
+Triggers let agents run automatically on a schedule or in response to file system events — no human message needed. Enable the trigger daemon in `.legion/config.json`, then register triggers using the `register_trigger` tool. Built-in types: `cron`, `delay`, `inbox_message`. Custom trigger types can be added in `./triggers/`.
+
+See [docs/guides/triggers.md](docs/guides/triggers.md) for a full guide.
+
+---
+
+## Web Interface
+
+Legion includes a browser-based interface. Start it with:
+
+```bash
+legion serve
+```
+
+Opens a Vue 3 SPA at `http://localhost:3000` with:
+- **Chat** — real-time conversation view with tool call expansion, approval cards, and nested communicate blocks
+- **Collective** — create, edit, and retire agents; configure tool policies and approval authority
+- **Sessions** — browse session and conversation history
+- **Processes** — monitor and manage background shell processes
+- **Triggers** — view and manage registered triggers
+- **Files** — workspace file explorer
+- **Config** — edit workspace configuration
+
+All views are driven by WebSocket events from the Legion EventBus for real-time updates.
 
 ---
 
