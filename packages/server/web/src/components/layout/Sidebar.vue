@@ -9,6 +9,7 @@ const links = [
   { path: '/collective', label: 'Collective', icon: '👥' },
   { path: '/sessions', label: 'Sessions', icon: '📋' },
   { path: '/processes', label: 'Processes', icon: '⚙️' },
+  { path: '/triggers', label: 'Triggers', icon: '⏰' },
   { path: '/files', label: 'Files', icon: '📁' },
   { path: '/config', label: 'Config', icon: '🔧' },
 ];
