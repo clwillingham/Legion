@@ -150,6 +150,35 @@ export interface ConversationMessageReplacedEvent {
   timestamp: Date;
 }
 
+// ── Trigger Events ──────────────────────────────────────────
+
+export interface TriggerFiredEvent {
+  type: 'trigger:fired';
+  triggerId: string;
+  triggerType: string;
+  invokedAgent: string;
+  payload: Record<string, unknown>;
+  timestamp: Date;
+}
+
+export interface TriggerErrorEvent {
+  type: 'trigger:error';
+  triggerId: string;
+  triggerType: string;
+  error: string;
+  attempt: number;
+  maxAttempts: number;
+  timestamp: Date;
+}
+
+export interface TriggerDeactivatedEvent {
+  type: 'trigger:deactivated';
+  triggerId: string;
+  triggerType: string;
+  reason: 'completed' | 'retries_exhausted';
+  timestamp: Date;
+}
+
 /**
  * Union of all event types.
  */
@@ -169,7 +198,10 @@ export type LegionEvent =
   | ProcessCompletedEvent
   | ProcessErrorEvent
   | ConversationUpdatedEvent
-  | ConversationMessageReplacedEvent;
+  | ConversationMessageReplacedEvent
+  | TriggerFiredEvent
+  | TriggerErrorEvent
+  | TriggerDeactivatedEvent;
 
 /**
  * Map event type strings to their event interfaces.
@@ -191,4 +223,7 @@ export type EventMap = {
   'process:error': ProcessErrorEvent;
   'conversation:updated': ConversationUpdatedEvent;
   'conversation:message-replaced': ConversationMessageReplacedEvent;
+  'trigger:fired': TriggerFiredEvent;
+  'trigger:error': TriggerErrorEvent;
+  'trigger:deactivated': TriggerDeactivatedEvent;
 };
