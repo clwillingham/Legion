@@ -1,8 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { TriggerDaemon } from './TriggerDaemon'
 import { TriggerRegistry } from './TriggerRegistry'
+import { EventBus } from '../events/EventBus.js'
 import type { TriggerType } from './TriggerType'
+import type { TriggerEntry } from './TriggerEntry.js'
 import { mkdirSync, rmSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
@@ -85,5 +88,119 @@ describe('TriggerDaemon', () => {
     const entries = await registry.load()
     expect(entries[0].active).toBe(false)
     await daemon.stop()
+  })
+})
+
+const makeEntry = (overrides: Partial<TriggerEntry> = {}): TriggerEntry => ({
+  id: 'test-trigger',
+  registeredBy: 'user',
+  type: 'instant',
+  config: {},
+  action: { invokeAgent: 'agent-1', context: 'do something' },
+  active: true,
+  ...overrides,
+})
+
+const instantTrigger: TriggerType = {
+  name: 'instant',
+  description: 'fires once immediately',
+  configSchema: {},
+  async *create(_config) {
+    yield { firedAt: 'now' }
+  },
+}
+
+describe('TriggerDaemon event emission', () => {
+  let tempDir: string
+  let registry2: TriggerRegistry
+  let eventBus: EventBus
+  let daemon: TriggerDaemon
+
+  afterEach(async () => {
+    await daemon?.stop()
+    if (tempDir) await rm(tempDir, { recursive: true, force: true })
+  })
+
+  async function setup() {
+    tempDir = await mkdtemp(join(tmpdir(), 'legion-daemon-test-'))
+    registry2 = new TriggerRegistry(join(tempDir, 'registry.json'))
+    eventBus = new EventBus()
+  }
+
+  it('emits trigger:fired when a generator yields', async () => {
+    await setup()
+    await registry2.add(makeEntry())
+    const firedEvents: unknown[] = []
+    eventBus.on('trigger:fired', (e) => firedEvents.push(e))
+    const onAction = vi.fn()
+
+    daemon = new TriggerDaemon({
+      registry: registry2,
+      triggerTypes: [instantTrigger],
+      onAction,
+      daemonTickMs: 100,
+      eventBus,
+    })
+    await daemon.start()
+    await new Promise(r => setTimeout(r, 50))
+
+    expect(firedEvents.length).toBeGreaterThan(0)
+    const event = firedEvents[0] as { type: string; triggerId: string; triggerType: string }
+    expect(event.type).toBe('trigger:fired')
+    expect(event.triggerId).toBe('test-trigger')
+    expect(event.triggerType).toBe('instant')
+  })
+
+  it('emits trigger:deactivated when generator completes', async () => {
+    await setup()
+    await registry2.add(makeEntry())
+    const deactivatedEvents: unknown[] = []
+    eventBus.on('trigger:deactivated', (e) => deactivatedEvents.push(e))
+
+    daemon = new TriggerDaemon({
+      registry: registry2,
+      triggerTypes: [instantTrigger],
+      onAction: vi.fn(),
+      daemonTickMs: 100,
+      eventBus,
+    })
+    await daemon.start()
+    await new Promise(r => setTimeout(r, 50))
+
+    expect(deactivatedEvents.length).toBeGreaterThan(0)
+    const event = deactivatedEvents[0] as { type: string; reason: string }
+    expect(event.type).toBe('trigger:deactivated')
+    expect(event.reason).toBe('completed')
+  })
+
+  it('emits trigger:error when generator throws', async () => {
+    await setup()
+    const errorTrigger: TriggerType = {
+      name: 'erroring',
+      description: 'throws immediately',
+      configSchema: {},
+      async *create(_config) {
+        throw new Error('boom')
+        yield {} // unreachable, satisfies TS
+      },
+    }
+    await registry2.add(makeEntry({ type: 'erroring' }))
+    const errorEvents: unknown[] = []
+    eventBus.on('trigger:error', (e) => errorEvents.push(e))
+
+    daemon = new TriggerDaemon({
+      registry: registry2,
+      triggerTypes: [errorTrigger],
+      onAction: vi.fn(),
+      daemonTickMs: 100,
+      eventBus,
+    })
+    await daemon.start()
+    await new Promise(r => setTimeout(r, 50))
+
+    expect(errorEvents.length).toBeGreaterThan(0)
+    const event = errorEvents[0] as { type: string; error: string }
+    expect(event.type).toBe('trigger:error')
+    expect(event.error).toBe('boom')
   })
 })

@@ -114,6 +114,7 @@ export class Workspace {
           // application (e.g. CLI) by overriding or extending Workspace.
         },
         daemonTickMs: daemonConfig.daemonTickMs,
+        eventBus: this.eventBus,
       });
 
       const knownTypes = allTypes.map(t => t.name);

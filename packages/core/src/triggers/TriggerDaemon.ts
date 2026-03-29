@@ -1,6 +1,7 @@
 import type { TriggerType } from './TriggerType.js'
 import type { TriggerRegistry } from './TriggerRegistry.js'
 import type { TriggerEntry, TriggerAction } from './TriggerEntry.js'
+import type { EventBus } from '../events/EventBus.js'
 
 interface TriggerDaemonOptions {
   registry: TriggerRegistry
@@ -8,6 +9,7 @@ interface TriggerDaemonOptions {
   onAction: (action: TriggerAction, event: Record<string, unknown>) => Promise<void> | void
   onNotify?: (participantId: string, message: string) => Promise<void> | void
   daemonTickMs: number
+  eventBus?: EventBus
 }
 
 interface ActiveGenerator {
@@ -67,19 +69,50 @@ export class TriggerDaemon {
     try {
       for await (const event of generator) {
         if (!this.running) break
+        this.options.eventBus?.emit({
+          type: 'trigger:fired',
+          triggerId: entry.id,
+          triggerType: entry.type,
+          invokedAgent: entry.action.invokeAgent,
+          payload: event,
+          timestamp: new Date(),
+        })
         await this.options.onAction(entry.action, event)
       }
       // Generator completed naturally
       this.activeGenerators.delete(entry.id)
       await this.options.registry.setActive(entry.id, false)
+      this.options.eventBus?.emit({
+        type: 'trigger:deactivated',
+        triggerId: entry.id,
+        triggerType: entry.type,
+        reason: 'completed',
+        timestamp: new Date(),
+      })
     } catch (err) {
       this.activeGenerators.delete(entry.id)
       const retry = entry.onError?.retry
+      this.options.eventBus?.emit({
+        type: 'trigger:error',
+        triggerId: entry.id,
+        triggerType: entry.type,
+        error: (err as Error).message,
+        attempt: attempts + 1,
+        maxAttempts: retry?.maxAttempts ?? 0,
+        timestamp: new Date(),
+      })
       if (retry && attempts < retry.maxAttempts) {
         await new Promise(r => setTimeout(r, retry.backoffMs))
         if (this.running) this.startGenerator(entry, attempts + 1)
       } else {
         await this.options.registry.setActive(entry.id, false)
+        this.options.eventBus?.emit({
+          type: 'trigger:deactivated',
+          triggerId: entry.id,
+          triggerType: entry.type,
+          reason: 'retries_exhausted',
+          timestamp: new Date(),
+        })
         if (entry.onError?.notifyParticipant) {
           const msg = `${entry.onError.message ?? 'Trigger failed'}: ${(err as Error).message}`
           await this.options.onNotify?.(entry.onError.notifyParticipant, msg)
