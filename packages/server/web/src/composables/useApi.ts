@@ -32,6 +32,16 @@ async function put<T>(path: string, body: unknown): Promise<T> {
   return res.json();
 }
 
+async function patch<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`API error: ${res.status}`);
+  return res.json();
+}
+
 async function del<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE}${path}`, { method: 'DELETE' });
   if (!res.ok) throw new Error(`API error: ${res.status}`);
@@ -39,5 +49,5 @@ async function del<T>(path: string): Promise<T> {
 }
 
 export function useApi() {
-  return { get, post, put, del };
+  return { get, post, put, patch, del };
 }
