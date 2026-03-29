@@ -1089,4 +1089,22 @@ For detailed milestone tracking, phase-by-phase task breakdowns, and open design
 
 ---
 
+## Trigger Daemon
+
+The trigger system provides event-driven and scheduled agent invocations without human input. Each trigger is an instance of a `TriggerType` — an object whose `create(config)` method returns an async generator. The generator yields one value per event (e.g., each cron tick, each file append). A `TriggerDaemon` manages the generator pool: on each daemon tick it syncs the `TriggerRegistry`, starts generators for newly active triggers, calls `onAction` on each yield, and handles errors with configurable retry/backoff.
+
+Custom trigger types can be added in `./triggers/` as `.js`/`.mjs` files exporting a default `TriggerType` object. They are loaded alongside built-ins at workspace initialization.
+
+See [docs/architecture/triggers-internals.md](architecture/triggers-internals.md) for full internals.
+
+---
+
+## Workspace Tool Loader
+
+Custom tools are loaded at workspace initialization by `WorkspaceToolLoader`, which scans the `toolsDir` directory (default `./tools/`) for `.js`/`.mjs` files. Valid files (those with `name`, `description`, `parameters`, and `execute` fields) are registered in the same `ToolRegistry` as built-in tools. They participate in the same authorization pipeline and are exposed to agents via the same tool policy config.
+
+See [docs/architecture/custom-tools-internals.md](architecture/custom-tools-internals.md) for full internals.
+
+---
+
 *This document is maintained by the Architect Agent. For significant architectural changes, produce an ADR in `docs/adr/` before modifying this document. The ADR records the decision context and reasoning; this document records the resulting architecture.*
