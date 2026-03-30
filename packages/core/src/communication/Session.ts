@@ -306,7 +306,8 @@ export class Session {
    *   conversations; otherwise create a new one.
    * - 'resume-last': always resume the most recent active session.
    *
-   * Always persists the returned session to disk before returning.
+   * Newly created sessions are persisted before returning. Resumed sessions
+   * are already on disk — persist() is not re-invoked for them.
    */
   static async resolveStartupSession(
     mode: 'new' | 'resume-if-blank' | 'resume-last',
