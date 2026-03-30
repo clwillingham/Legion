@@ -52,8 +52,9 @@ describe('Session.resolveStartupSession', () => {
   describe("mode: 'resume-if-blank'", () => {
     it('creates a new session when no prior sessions exist', async () => {
       const session = await resolve('resume-if-blank');
-      expect(session).toBeDefined();
-      expect(session.data.id).toMatch(/^session-/);
+      const all = await Session.listAll(storage);
+      expect(all).toHaveLength(1);
+      expect(all[0].id).toBe(session.data.id);
     });
 
     it('resumes the most recent session when it is blank', async () => {
@@ -81,13 +82,15 @@ describe('Session.resolveStartupSession', () => {
       expect(second.data.id).not.toBe(first.data.id);
     });
 
-    it('creates a new session when the most recent session has conversations (multiple sessions)', async () => {
-      // Create an older session with conversations
-      const old = await resolve('new');
+    it('creates a new session when the most recent of multiple sessions has conversations', async () => {
+      // Create an older blank session
+      const older = await resolve('new');
+      // Create a newer session with conversations (this becomes the most-recent)
+      const newer = await resolve('new');
       await storage.writeJSON(
-        `sessions/${old.data.id}/conversations/user__agent.json`,
+        `sessions/${newer.data.id}/conversations/user__agent.json`,
         {
-          sessionId: old.data.id,
+          sessionId: newer.data.id,
           initiatorId: 'user',
           targetId: 'agent',
           messages: [{ role: 'user', content: 'hello', createdAt: new Date().toISOString() }],
@@ -95,16 +98,20 @@ describe('Session.resolveStartupSession', () => {
         },
       );
 
-      const newSession = await resolve('resume-if-blank');
-      expect(newSession.data.id).not.toBe(old.data.id);
+      const result = await resolve('resume-if-blank');
+      // Must not reuse either existing session — they're both rejected
+      // (newer has conversations; older is not the most-recent)
+      expect(result.data.id).not.toBe(newer.data.id);
+      expect(result.data.id).not.toBe(older.data.id);
     });
   });
 
   describe("mode: 'resume-last'", () => {
     it('creates a new session when no prior sessions exist', async () => {
       const session = await resolve('resume-last');
-      expect(session).toBeDefined();
-      expect(session.data.id).toMatch(/^session-/);
+      const all = await Session.listAll(storage);
+      expect(all).toHaveLength(1);
+      expect(all[0].id).toBe(session.data.id);
     });
 
     it('resumes the most recent session even when it has conversations', async () => {
