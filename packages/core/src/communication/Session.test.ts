@@ -85,6 +85,8 @@ describe('Session.resolveStartupSession', () => {
     it('creates a new session when the most recent of multiple sessions has conversations', async () => {
       // Create an older blank session
       const older = await resolve('new');
+      // Small gap to guarantee a distinct createdAt timestamp for the newer session
+      await new Promise((r) => setTimeout(r, 2));
       // Create a newer session with conversations (this becomes the most-recent)
       const newer = await resolve('new');
       await storage.writeJSON(

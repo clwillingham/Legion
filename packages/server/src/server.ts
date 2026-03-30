@@ -191,15 +191,15 @@ export class LegionServer {
     // Set up EventBus → WS bridge
     this.unsubscribeEventBridge = setupEventBridge(this.workspace.eventBus, this.wsManager);
 
-    // Create default session
-    this._session = Session.create(
-      undefined,
+    // Resolve startup session based on config
+    const startupMode = this.workspace.config.get('sessionStartup') ?? 'resume-if-blank';
+    this._session = await Session.resolveStartupSession(
+      startupMode,
       this.workspace.storage,
       this.workspace.runtimeRegistry,
       this.workspace.collective,
       this.workspace.eventBus,
     );
-    await this._session.persist();
 
     await this.fastify.listen({ port: this._port, host: this._host });
   }
