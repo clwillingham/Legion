@@ -137,7 +137,8 @@ export const WorkspaceConfigSchema = z.object({
     daemonTickMs: z.number().default(5000),
   }).default({}),
 
-  /** Session startup strategy. Controls whether to reuse the last session or always start fresh. */
+  /** Session startup strategy: 'new' always creates a fresh session, 'resume-if-blank' (default)
+   *  resumes the last session only if it has no conversations, 'resume-last' always resumes. */
   sessionStartup: z.enum(['new', 'resume-if-blank', 'resume-last']).default('resume-if-blank'),
 });
 
