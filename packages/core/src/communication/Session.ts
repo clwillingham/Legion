@@ -297,4 +297,72 @@ export class Session {
     sessions.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return sessions;
   }
+
+  /**
+   * Resolve the startup session based on the configured mode.
+   *
+   * - 'new': always create and persist a fresh session.
+   * - 'resume-if-blank': resume the most recent active session if it has no
+   *   conversations; otherwise create a new one.
+   * - 'resume-last': always resume the most recent active session.
+   *
+   * Always persists the returned session to disk before returning.
+   */
+  static async resolveStartupSession(
+    mode: 'new' | 'resume-if-blank' | 'resume-last',
+    storage: Storage,
+    runtimeRegistry: RuntimeRegistry,
+    collective: Collective,
+    eventBus: EventBus,
+  ): Promise<Session> {
+    if (mode === 'new') {
+      const session = Session.create(undefined, storage, runtimeRegistry, collective, eventBus);
+      await session.persist();
+      return session;
+    }
+
+    const allSessions = await Session.listAll(storage, { status: 'active' });
+    const mostRecent = allSessions[0]; // sorted newest-first by listAll
+
+    if (!mostRecent) {
+      const session = Session.create(undefined, storage, runtimeRegistry, collective, eventBus);
+      await session.persist();
+      return session;
+    }
+
+    if (mode === 'resume-last') {
+      const resumed = await Session.resume(
+        mostRecent.id,
+        storage,
+        runtimeRegistry,
+        collective,
+        eventBus,
+      );
+      if (resumed) return resumed;
+      // Resume failed (corrupted data) — fall back to new session
+      const session = Session.create(undefined, storage, runtimeRegistry, collective, eventBus);
+      await session.persist();
+      return session;
+    }
+
+    // mode === 'resume-if-blank'
+    const conversationFiles = await storage.list(`sessions/${mostRecent.id}/conversations`);
+    const hasConversations = conversationFiles.some((f) => f.endsWith('.json'));
+
+    if (!hasConversations) {
+      const resumed = await Session.resume(
+        mostRecent.id,
+        storage,
+        runtimeRegistry,
+        collective,
+        eventBus,
+      );
+      if (resumed) return resumed;
+    }
+
+    // Has conversations, or resume failed — create new
+    const session = Session.create(undefined, storage, runtimeRegistry, collective, eventBus);
+    await session.persist();
+    return session;
+  }
 }
