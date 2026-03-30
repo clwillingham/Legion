@@ -131,6 +131,7 @@ export class REPL {
         this.workspace.eventBus,
       );
     }
+    this.workspace.setActiveSession(this.session);
 
     console.log(chalk.bold.blue('🏛  Legion Interactive Session'));
     console.log(chalk.dim(`   Session:  ${this.session.data.name}`));
