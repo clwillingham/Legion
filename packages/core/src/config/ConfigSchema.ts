@@ -136,6 +136,9 @@ export const WorkspaceConfigSchema = z.object({
     registryPath: z.string().default('.legion/triggers/registry.json'),
     daemonTickMs: z.number().default(5000),
   }).default({}),
+
+  /** Session startup strategy. Controls whether to reuse the last session or always start fresh. */
+  sessionStartup: z.enum(['new', 'resume-if-blank', 'resume-last']).default('resume-if-blank'),
 });
 
 /**
