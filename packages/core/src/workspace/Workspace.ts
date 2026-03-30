@@ -29,6 +29,8 @@ import { inboxMessageTrigger } from '../triggers/built-in/inbox-message.js';
 import { loadWorkspaceTriggerTypes } from '../triggers/workspace-trigger-loader.js';
 import type { Session } from '../communication/Session.js';
 import { AuthEngine } from '../authorization/AuthEngine.js';
+import type { RuntimeContext } from '../runtime/ParticipantRuntime.js';
+import type { AnyParticipantConfig } from '../collective/Participant.js';
 import { ApprovalLog } from '../authorization/ApprovalLog.js';
 
 /**
@@ -117,51 +119,33 @@ export class Workspace {
         registry: this.triggerRegistry,
         triggerTypes: allTypes,
         onAction: async (action, event) => {
-          if (!this._activeSession) return;
+          const session = this._activeSession;
+          if (!session) return;
+          const participant = session.collective.get(action.invokeAgent);
+          if (!participant) return; // agent deleted since trigger was registered
           const payload =
             Object.keys(event).length > 0
               ? `${action.context}\n\nEvent data:\n${JSON.stringify(event, null, 2)}`
               : action.context;
-          await this._activeSession.send(
+          await session.send(
             action.invokeAgent,
             action.invokeAgent,
             payload,
             undefined,
-            {
-              participant: this._activeSession.collective.get(action.invokeAgent)!,
-              conversation: null as never,
-              session: this._activeSession,
-              communicationDepth: 0,
-              toolRegistry: this.toolRegistry,
-              config: this.config,
-              eventBus: this.eventBus,
-              storage: this.storage,
-              workspaceRoot: this.root,
-              authEngine: this._authEngine,
-              pendingApprovalRegistry: this.pendingApprovalRegistry,
-            },
+            this._buildTriggerContext(participant, session),
           );
         },
         onNotify: async (participantId, message) => {
-          if (!this._activeSession) return;
-          await this._activeSession.send(
+          const session = this._activeSession;
+          if (!session) return;
+          const participant = session.collective.get(participantId);
+          if (!participant) return; // participant deleted since trigger was registered
+          await session.send(
             participantId,
             participantId,
             message,
             undefined,
-            {
-              participant: this._activeSession.collective.get(participantId)!,
-              conversation: null as never,
-              session: this._activeSession,
-              communicationDepth: 0,
-              toolRegistry: this.toolRegistry,
-              config: this.config,
-              eventBus: this.eventBus,
-              storage: this.storage,
-              workspaceRoot: this.root,
-              authEngine: this._authEngine,
-              pendingApprovalRegistry: this.pendingApprovalRegistry,
-            },
+            this._buildTriggerContext(participant, session),
           );
         },
         daemonTickMs: daemonConfig.daemonTickMs,
@@ -186,6 +170,22 @@ export class Workspace {
 
     // Load collective from disk
     await this.collective.load();
+  }
+
+  private _buildTriggerContext(participant: AnyParticipantConfig, session: Session): RuntimeContext {
+    return {
+      participant,
+      conversation: null as never,
+      session,
+      communicationDepth: 0,
+      toolRegistry: this.toolRegistry,
+      config: this.config,
+      eventBus: this.eventBus,
+      storage: this.storage,
+      workspaceRoot: this.root,
+      authEngine: this._authEngine,
+      pendingApprovalRegistry: this.pendingApprovalRegistry,
+    };
   }
 
   /**
