@@ -77,6 +77,7 @@ export class LegionServer {
 
   setSession(session: Session): void {
     this._session = session;
+    this.workspace.setActiveSession(session);
   }
 
   getApprovalResponseHandler(): ((requestId: string, approved: boolean, reason?: string) => void) | null {
@@ -195,13 +196,14 @@ export class LegionServer {
     // config.get() returns undefined when no config file exists (Zod defaults
     // only apply during parse — getMerged() is not safe here).
     const startupMode = this.workspace.config.get('sessionStartup') ?? 'resume-if-blank';
-    this._session = await Session.resolveStartupSession(
+    const startupSession = await Session.resolveStartupSession(
       startupMode,
       this.workspace.storage,
       this.workspace.runtimeRegistry,
       this.workspace.collective,
       this.workspace.eventBus,
     );
+    this.setSession(startupSession);
 
     await this.fastify.listen({ port: this._port, host: this._host });
   }
