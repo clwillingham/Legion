@@ -27,6 +27,9 @@ import { cronTrigger } from '../triggers/built-in/cron.js';
 import { delayTrigger } from '../triggers/built-in/delay.js';
 import { inboxMessageTrigger } from '../triggers/built-in/inbox-message.js';
 import { loadWorkspaceTriggerTypes } from '../triggers/workspace-trigger-loader.js';
+import type { Session } from '../communication/Session.js';
+import { AuthEngine } from '../authorization/AuthEngine.js';
+import { ApprovalLog } from '../authorization/ApprovalLog.js';
 
 /**
  * Workspace — the root context for a Legion project.
@@ -56,6 +59,8 @@ export class Workspace {
 
   private triggerRegistry: TriggerRegistry | null = null;
   private triggerDaemon: TriggerDaemon | null = null;
+  private _activeSession: Session | null = null;
+  private readonly _authEngine: AuthEngine;
 
   constructor(root: string) {
     this.root = resolve(root);
@@ -66,6 +71,8 @@ export class Workspace {
     this.runtimeRegistry = new RuntimeRegistry();
     this.eventBus = new EventBus();
     this.pendingApprovalRegistry = new PendingApprovalRegistry();
+    const approvalLog = new ApprovalLog(this.storage.scope('sessions'));
+    this._authEngine = new AuthEngine({ approvalLog, eventBus: this.eventBus });
   }
 
   /**
@@ -109,9 +116,53 @@ export class Workspace {
       this.triggerDaemon = new TriggerDaemon({
         registry: this.triggerRegistry,
         triggerTypes: allTypes,
-        onAction: async (_action, _event) => {
-          // Daemon-triggered agent invocations — to be wired by the consuming
-          // application (e.g. CLI) by overriding or extending Workspace.
+        onAction: async (action, event) => {
+          if (!this._activeSession) return;
+          const payload =
+            Object.keys(event).length > 0
+              ? `${action.context}\n\nEvent data:\n${JSON.stringify(event, null, 2)}`
+              : action.context;
+          await this._activeSession.send(
+            action.invokeAgent,
+            action.invokeAgent,
+            payload,
+            undefined,
+            {
+              participant: this._activeSession.collective.get(action.invokeAgent)!,
+              conversation: null as never,
+              session: this._activeSession,
+              communicationDepth: 0,
+              toolRegistry: this.toolRegistry,
+              config: this.config,
+              eventBus: this.eventBus,
+              storage: this.storage,
+              workspaceRoot: this.root,
+              authEngine: this._authEngine,
+              pendingApprovalRegistry: this.pendingApprovalRegistry,
+            },
+          );
+        },
+        onNotify: async (participantId, message) => {
+          if (!this._activeSession) return;
+          await this._activeSession.send(
+            participantId,
+            participantId,
+            message,
+            undefined,
+            {
+              participant: this._activeSession.collective.get(participantId)!,
+              conversation: null as never,
+              session: this._activeSession,
+              communicationDepth: 0,
+              toolRegistry: this.toolRegistry,
+              config: this.config,
+              eventBus: this.eventBus,
+              storage: this.storage,
+              workspaceRoot: this.root,
+              authEngine: this._authEngine,
+              pendingApprovalRegistry: this.pendingApprovalRegistry,
+            },
+          );
         },
         daemonTickMs: daemonConfig.daemonTickMs,
         eventBus: this.eventBus,
@@ -218,7 +269,17 @@ export class Workspace {
    * Shut down the workspace — stops the trigger daemon if running.
    */
   async shutdown(): Promise<void> {
+    this.setActiveSession(null);
     await this.triggerDaemon?.stop();
+  }
+
+  /**
+   * Register the currently active session so trigger actions can be routed into it.
+   * Call this whenever the active session changes (startup, session switch).
+   * Pass null to unregister (e.g. before shutdown).
+   */
+  setActiveSession(session: Session | null): void {
+    this._activeSession = session;
   }
 
   /**
