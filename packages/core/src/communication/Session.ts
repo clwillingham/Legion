@@ -316,19 +316,21 @@ export class Session {
     collective: Collective,
     eventBus: EventBus,
   ): Promise<Session> {
-    if (mode === 'new') {
+    const createFresh = async (): Promise<Session> => {
       const session = Session.create(undefined, storage, runtimeRegistry, collective, eventBus);
       await session.persist();
       return session;
+    };
+
+    if (mode === 'new') {
+      return createFresh();
     }
 
     const allSessions = await Session.listAll(storage, { status: 'active' });
     const mostRecent = allSessions[0]; // sorted newest-first by listAll
 
     if (!mostRecent) {
-      const session = Session.create(undefined, storage, runtimeRegistry, collective, eventBus);
-      await session.persist();
-      return session;
+      return createFresh();
     }
 
     if (mode === 'resume-last') {
@@ -339,14 +341,14 @@ export class Session {
         collective,
         eventBus,
       );
-      if (resumed) return resumed;
-      // Resume failed (corrupted data) — fall back to new session
-      const session = Session.create(undefined, storage, runtimeRegistry, collective, eventBus);
-      await session.persist();
-      return session;
+      // Fall back to a new session if resume fails (e.g. corrupted data)
+      return resumed ?? createFresh();
     }
 
     // mode === 'resume-if-blank'
+    // Note: counts any .json file — including corrupted ones — as "has conversations".
+    // A session with only corrupted conversation files will be treated as non-blank,
+    // which is the safer default (start fresh rather than silently discard bad data).
     const conversationFiles = await storage.list(`sessions/${mostRecent.id}/conversations`);
     const hasConversations = conversationFiles.some((f) => f.endsWith('.json'));
 
@@ -361,9 +363,7 @@ export class Session {
       if (resumed) return resumed;
     }
 
-    // Has conversations, or resume failed — create new
-    const session = Session.create(undefined, storage, runtimeRegistry, collective, eventBus);
-    await session.persist();
-    return session;
+    // Has conversations, or resume failed — start fresh
+    return createFresh();
   }
 }
