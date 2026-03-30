@@ -41,11 +41,11 @@ describe('TriggerDaemon integration', () => {
 
 describe('TriggerDaemon routing integration', () => {
   let wsDir: string
+  let workspace: Workspace
 
   afterEach(async () => {
-    if (wsDir) {
-      rmSync(wsDir, { recursive: true, force: true })
-    }
+    await workspace?.shutdown()
+    rmSync(wsDir, { recursive: true, force: true })
   })
 
   it('trigger fires and mock participant receives message', async () => {
@@ -94,7 +94,7 @@ describe('TriggerDaemon routing integration', () => {
     }))
 
     // Initialize workspace (skipDefaults to keep things lean)
-    const workspace = new Workspace(wsDir)
+    workspace = new Workspace(wsDir)
     await workspace.initialize({ skipDefaults: true })
 
     // Reload collective to pick up the participant we wrote to disk
@@ -123,9 +123,6 @@ describe('TriggerDaemon routing integration', () => {
       })
     })
 
-    // Give conversation a moment to finish writing
-    await new Promise(resolve => setTimeout(resolve, 50))
-
     // Assert: trigger-target has at least one conversation
     const conversations = session.listConversationsFor('trigger-target')
     expect(conversations.length).toBeGreaterThanOrEqual(1)
@@ -134,7 +131,5 @@ describe('TriggerDaemon routing integration', () => {
     const messages = conversations[0].data.messages
     const triggerMessage = messages.find(m => m.content.includes('Hello from trigger'))
     expect(triggerMessage).toBeDefined()
-
-    await workspace.shutdown()
   })
 })
