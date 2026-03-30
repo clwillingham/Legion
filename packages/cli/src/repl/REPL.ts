@@ -109,19 +109,29 @@ export class REPL {
     this.currentTarget = this.resolveDefaultTarget();
 
     // Create or resume session
-    const sessionName =
-      this.sessionName ?? `session-${new Date().toISOString().replace(/[:.]/g, '-')}`;
-
-    this.session = Session.create(
-      sessionName,
-      this.workspace.storage,
-      this.workspace.runtimeRegistry,
-      this.workspace.collective,
-      this.workspace.eventBus,
-    );
+    if (this.sessionName) {
+      // --session flag: always create a named session
+      this.session = Session.create(
+        this.sessionName,
+        this.workspace.storage,
+        this.workspace.runtimeRegistry,
+        this.workspace.collective,
+        this.workspace.eventBus,
+      );
+      await this.session.persist();
+    } else {
+      const mode = this.workspace.config.get('sessionStartup') ?? 'resume-if-blank';
+      this.session = await Session.resolveStartupSession(
+        mode,
+        this.workspace.storage,
+        this.workspace.runtimeRegistry,
+        this.workspace.collective,
+        this.workspace.eventBus,
+      );
+    }
 
     console.log(chalk.bold.blue('🏛  Legion Interactive Session'));
-    console.log(chalk.dim(`   Session:  ${sessionName}`));
+    console.log(chalk.dim(`   Session:  ${this.session.data.name}`));
     console.log(chalk.dim(`   Target:   ${this.currentTarget}`));
     console.log(chalk.dim('   Type /help for commands, /quit to exit'));
     console.log();
