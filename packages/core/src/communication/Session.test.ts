@@ -1,0 +1,135 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { Storage } from '../workspace/Storage.js';
+import { Session } from './Session.js';
+import { RuntimeRegistry } from '../runtime/RuntimeRegistry.js';
+import { EventBus } from '../events/EventBus.js';
+
+// Minimal stub for Collective — resolveStartupSession only passes it through
+const makeCollective = () =>
+  ({
+    get: () => undefined,
+    has: () => false,
+    list: () => [],
+    size: 0,
+  }) as unknown as import('../collective/Collective.js').Collective;
+
+describe('Session.resolveStartupSession', () => {
+  let tmpDir: string;
+  let storage: Storage;
+  let registry: RuntimeRegistry;
+  let eventBus: EventBus;
+
+  beforeEach(async () => {
+    tmpDir = await mkdtemp(join(tmpdir(), 'legion-session-test-'));
+    storage = new Storage(tmpDir);
+    registry = new RuntimeRegistry();
+    eventBus = new EventBus();
+  });
+
+  afterEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true });
+  });
+
+  const resolve = (mode: 'new' | 'resume-if-blank' | 'resume-last') =>
+    Session.resolveStartupSession(mode, storage, registry, makeCollective(), eventBus);
+
+  describe("mode: 'new'", () => {
+    it('always creates a fresh session even when a prior session exists', async () => {
+      const first = await resolve('new');
+      const second = await resolve('new');
+      expect(second.data.id).not.toBe(first.data.id);
+    });
+
+    it('persists the session to disk', async () => {
+      const session = await resolve('new');
+      const sessions = await Session.listAll(storage);
+      expect(sessions.some((s) => s.id === session.data.id)).toBe(true);
+    });
+  });
+
+  describe("mode: 'resume-if-blank'", () => {
+    it('creates a new session when no prior sessions exist', async () => {
+      const session = await resolve('resume-if-blank');
+      expect(session).toBeDefined();
+      expect(session.data.id).toMatch(/^session-/);
+    });
+
+    it('resumes the most recent session when it is blank', async () => {
+      const first = await resolve('resume-if-blank');
+      const second = await resolve('resume-if-blank');
+      expect(second.data.id).toBe(first.data.id);
+    });
+
+    it('creates a new session when the most recent session has conversations', async () => {
+      const first = await resolve('resume-if-blank');
+
+      // Write a fake conversation file to simulate a non-blank session
+      await storage.writeJSON(
+        `sessions/${first.data.id}/conversations/user__agent.json`,
+        {
+          sessionId: first.data.id,
+          initiatorId: 'user',
+          targetId: 'agent',
+          messages: [{ role: 'user', content: 'hello', createdAt: new Date().toISOString() }],
+          createdAt: new Date().toISOString(),
+        },
+      );
+
+      const second = await resolve('resume-if-blank');
+      expect(second.data.id).not.toBe(first.data.id);
+    });
+
+    it('creates a new session when the most recent session has conversations (multiple sessions)', async () => {
+      // Create an older session with conversations
+      const old = await resolve('new');
+      await storage.writeJSON(
+        `sessions/${old.data.id}/conversations/user__agent.json`,
+        {
+          sessionId: old.data.id,
+          initiatorId: 'user',
+          targetId: 'agent',
+          messages: [{ role: 'user', content: 'hello', createdAt: new Date().toISOString() }],
+          createdAt: new Date().toISOString(),
+        },
+      );
+
+      const newSession = await resolve('resume-if-blank');
+      expect(newSession.data.id).not.toBe(old.data.id);
+    });
+  });
+
+  describe("mode: 'resume-last'", () => {
+    it('creates a new session when no prior sessions exist', async () => {
+      const session = await resolve('resume-last');
+      expect(session).toBeDefined();
+      expect(session.data.id).toMatch(/^session-/);
+    });
+
+    it('resumes the most recent session even when it has conversations', async () => {
+      const first = await resolve('new');
+
+      // Write a fake conversation file
+      await storage.writeJSON(
+        `sessions/${first.data.id}/conversations/user__agent.json`,
+        {
+          sessionId: first.data.id,
+          initiatorId: 'user',
+          targetId: 'agent',
+          messages: [{ role: 'user', content: 'hello', createdAt: new Date().toISOString() }],
+          createdAt: new Date().toISOString(),
+        },
+      );
+
+      const second = await resolve('resume-last');
+      expect(second.data.id).toBe(first.data.id);
+    });
+
+    it('resumes the most recent session when blank', async () => {
+      const first = await resolve('new');
+      const second = await resolve('resume-last');
+      expect(second.data.id).toBe(first.data.id);
+    });
+  });
+});
