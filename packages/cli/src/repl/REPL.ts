@@ -120,6 +120,8 @@ export class REPL {
       );
       await this.session.persist();
     } else {
+      // config.get() returns undefined when no config file exists (Zod defaults
+      // only apply during parse — getMerged() is not safe here).
       const mode = this.workspace.config.get('sessionStartup') ?? 'resume-if-blank';
       this.session = await Session.resolveStartupSession(
         mode,

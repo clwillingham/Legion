@@ -192,6 +192,8 @@ export class LegionServer {
     this.unsubscribeEventBridge = setupEventBridge(this.workspace.eventBus, this.wsManager);
 
     // Resolve startup session based on config
+    // config.get() returns undefined when no config file exists (Zod defaults
+    // only apply during parse — getMerged() is not safe here).
     const startupMode = this.workspace.config.get('sessionStartup') ?? 'resume-if-blank';
     this._session = await Session.resolveStartupSession(
       startupMode,
