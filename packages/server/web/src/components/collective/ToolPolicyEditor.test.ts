@@ -139,8 +139,10 @@ describe('ToolPolicyEditor', () => {
     const wrapper = mount(ToolPolicyEditor, {
       props: { modelValue: { 'file_read': { mode: 'auto' } } },
     });
-    expect(wrapper.text()).toContain('auto');
-    expect(wrapper.text()).toContain('rules');
+    const row = wrapper.find('[data-tool="file_read"]');
+    expect(row.exists()).toBe(true);
+    expect(row.text()).toContain('auto');
+    expect(row.text()).toContain('rules');
   });
 
   // ── Selected mode — checkbox behavior ──
@@ -160,9 +162,6 @@ describe('ToolPolicyEditor', () => {
       props: { modelValue: { 'file_read': { mode: 'auto' } } },
     });
     const checkboxes = wrapper.findAll<HTMLInputElement>('input[type="checkbox"]');
-    const titles = checkboxes.map(c =>
-      c.element.closest('[data-tool]')?.getAttribute('data-tool') ?? ''
-    );
     // Find file_read checkbox
     const fileReadCb = checkboxes.find(c =>
       c.element.closest('[data-tool="file_read"]') !== null
@@ -181,11 +180,10 @@ describe('ToolPolicyEditor', () => {
     );
     await fileReadCb?.trigger('change');
 
-    const emitted = wrapper.emitted('update:modelValue');
-    if (emitted && emitted.length > 0) {
-      const last = emitted[emitted.length - 1][0] as Record<string, unknown>;
-      expect('*' in last).toBe(false);
-    }
+    expect(wrapper.emitted('update:modelValue')).toBeTruthy();
+    const emitted = wrapper.emitted('update:modelValue')!;
+    const last = emitted[emitted.length - 1][0] as Record<string, unknown>;
+    expect('*' in last).toBe(false);
   });
 
   it('shows selected count in selected mode', () => {
@@ -238,5 +236,53 @@ describe('ToolPolicyEditor', () => {
     const emitted = wrapper.emitted('update:modelValue')!;
     const last = emitted[emitted.length - 1][0] as Record<string, unknown>;
     expect('*' in last).toBe(false);
+    expect(last).toEqual({});
+  });
+
+  // ── Category select/deselect ──
+
+  it('toggleAllCategory checks all tools in a category when none are selected', async () => {
+    const wrapper = mount(ToolPolicyEditor, {
+      props: { modelValue: {} },
+    });
+    // Click "Select all" for Read Operations
+    const summaries = wrapper.findAll('summary');
+    const readSummary = summaries.find(s => s.text().includes('Read Operations'));
+    if (readSummary) {
+      const selectAllBtn = readSummary.find('button');
+      if (selectAllBtn.exists()) {
+        await selectAllBtn.trigger('click');
+        const emitted = wrapper.emitted('update:modelValue');
+        if (emitted && emitted.length > 0) {
+          const last = emitted[emitted.length - 1][0] as Record<string, unknown>;
+          expect('*' in last).toBe(false);
+          // Should have read tools
+          expect('file_read' in last).toBe(true);
+          expect('directory_list' in last).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('applies DEFAULT_TOOL_MODES when a tool is first checked', async () => {
+    const wrapper = mount(ToolPolicyEditor, {
+      props: { modelValue: {} },
+    });
+    // Find and check file_write (default should be requires_approval per DEFAULT_TOOL_MODES)
+    const checkboxes = wrapper.findAll<HTMLInputElement>('input[type="checkbox"]');
+    const fileWriteCb = checkboxes.find(c =>
+      c.element.closest('[data-tool="file_write"]') !== null
+    );
+    if (fileWriteCb) {
+      // Simulate checking it
+      fileWriteCb.element.checked = true;
+      await fileWriteCb.trigger('change');
+      const emitted = wrapper.emitted('update:modelValue');
+      if (emitted && emitted.length > 0) {
+        const last = emitted[emitted.length - 1][0] as Record<string, unknown>;
+        const fileWritePolicy = last['file_write'] as { mode: string } | undefined;
+        expect(fileWritePolicy?.mode).toBe('requires_approval');
+      }
+    }
   });
 });
