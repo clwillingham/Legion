@@ -13,28 +13,35 @@ const emit = defineEmits<{
   'update:modelValue': [value: Record<string, ToolPolicy>];
 }>();
 
-type PresetMode = 'all-auto' | 'all-approval' | 'per-tool';
+type PresetMode = 'all-auto' | 'all-approval' | 'selected';
 type ToolMode = 'auto' | 'requires_approval' | 'deny';
 
 // Detect preset from value
 function detectPreset(tools: Record<string, ToolPolicy>): PresetMode {
-  const keys = Object.keys(tools);
-  if (keys.length === 0) return 'all-auto';
-  if (keys.length === 1 && '*' in tools) {
+  if ('*' in tools) {
     const p = tools['*'];
     if (isSimplePolicy(p)) {
       if (p.mode === 'auto') return 'all-auto';
       if (p.mode === 'requires_approval') return 'all-approval';
     }
   }
-  return 'per-tool';
+  // No wildcard (including empty {}) → selected tools only
+  return 'selected';
 }
 
 const preset = ref<PresetMode>(detectPreset(props.modelValue));
 
-// Per-tool configuration state
-const toolModes = ref<Record<string, ToolPolicy>>({ ...props.modelValue });
-const wildcardMode = ref<ToolMode>('requires_approval');
+// Strip wildcard from initial toolModes — only explicit per-tool entries
+function stripWildcard(map: Record<string, ToolPolicy>): Record<string, ToolPolicy> {
+  const result: Record<string, ToolPolicy> = {};
+  for (const [k, v] of Object.entries(map)) {
+    if (k !== '*') result[k] = v;
+  }
+  return result;
+}
+
+// Per-tool state — keys are tool names, no '*' entry
+const toolModes = ref<Record<string, ToolPolicy>>(stripWildcard(props.modelValue));
 
 // Dynamic tool list from server
 const { execute } = useTools();
@@ -43,7 +50,6 @@ const loadingTools = ref(false);
 
 // Determine tool categories to display
 const toolCategories = computed(() => {
-  // Merge dynamic tools with known categories
   const result: Record<string, string[]> = {};
   for (const [cat, tools] of Object.entries(TOOL_CATEGORIES)) {
     result[cat] = [...tools];
@@ -60,18 +66,6 @@ const toolCategories = computed(() => {
 // Expanded rules editors per tool
 const expandedRules = ref<Set<string>>(new Set());
 
-// Initialize wildcard mode from existing config
-function initFromValue() {
-  if ('*' in props.modelValue) {
-    const wc = props.modelValue['*'];
-    if (isSimplePolicy(wc)) {
-      wildcardMode.value = wc.mode;
-    }
-  }
-}
-
-initFromValue();
-
 onMounted(async () => {
   loadingTools.value = true;
   try {
@@ -87,16 +81,56 @@ onMounted(async () => {
   }
 });
 
-function getToolMode(toolName: string): ToolMode {
-  const policy = toolModes.value[toolName];
-  if (!policy) return wildcardMode.value;
-  if (isSimplePolicy(policy)) return policy.mode;
-  // For rules-based, show the first rule's mode as the primary
-  return 'auto';
+// ── Selected mode helpers ──────────────────────────────────────
+
+const selectedCount = computed(() => Object.keys(toolModes.value).length);
+
+function isToolSelected(toolName: string): boolean {
+  return toolName in toolModes.value;
 }
 
-function isDefaultMode(toolName: string): boolean {
-  return !(toolName in toolModes.value);
+function toggleTool(toolName: string, checked: boolean) {
+  const updated = { ...toolModes.value };
+  if (checked) {
+    const defaultMode = DEFAULT_TOOL_MODES[toolName] ?? 'requires_approval';
+    updated[toolName] = { mode: defaultMode };
+  } else {
+    delete updated[toolName];
+    expandedRules.value.delete(toolName);
+  }
+  toolModes.value = updated;
+  emitSelected();
+}
+
+function isAllCategorySelected(category: string): boolean {
+  const tools = toolCategories.value[category] ?? [];
+  return tools.length > 0 && tools.every(t => isToolSelected(t));
+}
+
+function toggleAllCategory(category: string) {
+  const tools = toolCategories.value[category] ?? [];
+  const allSelected = isAllCategorySelected(category);
+  const updated = { ...toolModes.value };
+  for (const tool of tools) {
+    if (allSelected) {
+      delete updated[tool];
+      expandedRules.value.delete(tool);
+    } else if (!(tool in updated)) {
+      updated[tool] = { mode: DEFAULT_TOOL_MODES[tool] ?? 'requires_approval' };
+    }
+  }
+  toolModes.value = updated;
+  emitSelected();
+}
+
+// ── Per-tool mode helpers ──────────────────────────────────────
+
+function getToolMode(toolName: string): 'auto' | 'requires_approval' {
+  const policy = toolModes.value[toolName];
+  if (!policy) return DEFAULT_TOOL_MODES[toolName] ?? 'requires_approval';
+  if (isSimplePolicy(policy)) return policy.mode as 'auto' | 'requires_approval';
+  // Rules-based: read first rule's mode
+  return (policy.rules[0]?.mode as 'auto' | 'requires_approval') ?? 'auto';
 }
 
 function hasRules(toolName: string): boolean {
@@ -110,21 +144,9 @@ function getRules(toolName: string): AuthRule[] {
   return [];
 }
 
-function setToolMode(toolName: string, mode: ToolMode) {
-  const updated = { ...toolModes.value };
-  // If mode matches wildcard, remove the explicit entry
-  if (mode === wildcardMode.value && !hasRules(toolName)) {
-    delete updated[toolName];
-  } else {
-    updated[toolName] = { mode };
-  }
-  toolModes.value = updated;
-  emitPerTool();
-}
-
-function setWildcardMode(mode: ToolMode) {
-  wildcardMode.value = mode;
-  emitPerTool();
+function setToolMode(toolName: string, mode: 'auto' | 'requires_approval') {
+  toolModes.value = { ...toolModes.value, [toolName]: { mode } };
+  emitSelected();
 }
 
 function toggleRules(toolName: string) {
@@ -132,7 +154,6 @@ function toggleRules(toolName: string) {
     expandedRules.value.delete(toolName);
   } else {
     expandedRules.value.add(toolName);
-    // Ensure there's at least one rule
     if (!hasRules(toolName)) {
       const currentMode = getToolMode(toolName);
       toolModes.value = {
@@ -146,13 +167,12 @@ function toggleRules(toolName: string) {
 function addRule(toolName: string) {
   const rules = [...getRules(toolName), { mode: 'requires_approval' as ToolMode }];
   toolModes.value = { ...toolModes.value, [toolName]: { rules } };
-  emitPerTool();
+  emitSelected();
 }
 
 function removeRule(toolName: string, index: number) {
   const rules = getRules(toolName).filter((_, i) => i !== index);
   if (rules.length === 0) {
-    // Convert back to simple mode
     const updated = { ...toolModes.value };
     delete updated[toolName];
     toolModes.value = updated;
@@ -160,22 +180,24 @@ function removeRule(toolName: string, index: number) {
   } else {
     toolModes.value = { ...toolModes.value, [toolName]: { rules } };
   }
-  emitPerTool();
+  emitSelected();
 }
 
 function updateRuleMode(toolName: string, index: number, mode: ToolMode) {
   const rules = [...getRules(toolName)];
   rules[index] = { ...rules[index], mode };
   toolModes.value = { ...toolModes.value, [toolName]: { rules } };
-  emitPerTool();
+  emitSelected();
 }
 
 function updateRuleScope(toolName: string, index: number, scope: ScopeCondition | undefined) {
   const rules = [...getRules(toolName)];
   rules[index] = { ...rules[index], scope };
   toolModes.value = { ...toolModes.value, [toolName]: { rules } };
-  emitPerTool();
+  emitSelected();
 }
+
+// ── Preset switching ────────────────────────────────────────────
 
 function setPreset(p: PresetMode) {
   preset.value = p;
@@ -183,55 +205,50 @@ function setPreset(p: PresetMode) {
     emit('update:modelValue', { '*': { mode: 'auto' } });
   } else if (p === 'all-approval') {
     emit('update:modelValue', { '*': { mode: 'requires_approval' } });
+  } else {
+    // selected — emit current toolModes without wildcard
+    emitSelected();
   }
-  // per-tool emits on individual changes
 }
 
-function emitPerTool() {
-  const result: Record<string, ToolPolicy> = {
-    '*': { mode: wildcardMode.value },
-  };
+function emitSelected() {
+  const result: Record<string, ToolPolicy> = {};
   for (const [name, policy] of Object.entries(toolModes.value)) {
-    if (name === '*') continue;
     result[name] = policy;
   }
   emit('update:modelValue', result);
 }
 
-function setAllCategory(category: string, mode: ToolMode) {
+// ── Quick actions ────────────────────────────────────────────────
+
+function setAllCategory(category: string, mode: 'auto' | 'requires_approval') {
   const tools = toolCategories.value[category];
   if (!tools) return;
   const updated = { ...toolModes.value };
   for (const tool of tools) {
-    if (mode === wildcardMode.value) {
-      delete updated[tool];
-    } else {
-      updated[tool] = { mode };
-    }
+    updated[tool] = { mode };
   }
   toolModes.value = updated;
-  emitPerTool();
+  emitSelected();
 }
 
 function resetDefaults() {
   const updated: Record<string, ToolPolicy> = {};
   for (const [tool, mode] of Object.entries(DEFAULT_TOOL_MODES)) {
-    if (mode !== wildcardMode.value) {
-      updated[tool] = { mode };
-    }
+    updated[tool] = { mode };
   }
   toolModes.value = updated;
-  emitPerTool();
+  emitSelected();
 }
 
-// Sync from parent
+// ── Sync from parent ─────────────────────────────────────────────
+
 watch(() => props.modelValue, (val) => {
   const detected = detectPreset(val);
-  if (detected !== preset.value && preset.value !== 'per-tool') {
+  if (detected !== preset.value && preset.value !== 'selected') {
     preset.value = detected;
   }
-  toolModes.value = { ...val };
-  initFromValue();
+  toolModes.value = stripWildcard(val);
 }, { deep: true });
 </script>
 
