@@ -257,37 +257,27 @@ watch(() => props.modelValue, (val) => {
     <!-- Preset radios -->
     <div class="space-y-1.5">
       <label class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
+        <input type="radio" value="selected" :checked="preset === 'selected'"
+               class="accent-legion-500" @change="setPreset('selected')" />
+        Selected tools only
+      </label>
+      <label class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
         <input type="radio" value="all-auto" :checked="preset === 'all-auto'"
                class="accent-legion-500" @change="setPreset('all-auto')" />
-        All tools — auto-approve
+        Grant all tools — auto-approve
       </label>
       <label class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
         <input type="radio" value="all-approval" :checked="preset === 'all-approval'"
                class="accent-legion-500" @change="setPreset('all-approval')" />
-        All tools — require approval
-      </label>
-      <label class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
-        <input type="radio" value="per-tool" :checked="preset === 'per-tool'"
-               class="accent-legion-500" @change="setPreset('per-tool')" />
-        Per-tool configuration
+        Grant all tools — require approval
       </label>
     </div>
 
-    <!-- Per-tool editor -->
-    <div v-if="preset === 'per-tool'" class="space-y-3 mt-3">
-      <!-- Wildcard default -->
-      <div class="flex items-center gap-3 p-2 bg-gray-900 rounded border border-gray-700">
-        <span class="text-sm font-mono text-gray-300 w-40">* (default)</span>
-        <div class="flex gap-1">
-          <button v-for="m in (['auto', 'requires_approval', 'deny'] as const)" :key="m"
-                  class="px-2 py-0.5 text-xs rounded transition-colors"
-                  :class="wildcardMode === m
-                    ? 'bg-legion-600 text-white'
-                    : 'bg-gray-700 text-gray-400 hover:bg-gray-600'"
-                  type="button" @click="setWildcardMode(m)">
-            {{ m === 'requires_approval' ? 'approval' : m }}
-          </button>
-        </div>
+    <!-- Selected tools editor -->
+    <div v-if="preset === 'selected'" class="space-y-3 mt-3">
+      <!-- Summary -->
+      <div class="text-xs text-gray-500">
+        {{ selectedCount }} tool{{ selectedCount === 1 ? '' : 's' }} selected
       </div>
 
       <!-- Quick actions -->
@@ -302,36 +292,49 @@ watch(() => props.modelValue, (val) => {
 
       <!-- Tool categories -->
       <details v-for="(tools, category) in toolCategories" :key="category" class="group">
-        <summary class="text-xs font-medium text-gray-400 uppercase tracking-wide cursor-pointer
-                        select-none hover:text-gray-300 py-1">
-          {{ category }} ({{ tools.length }})
+        <summary class="flex items-center justify-between text-xs font-medium text-gray-400
+                        uppercase tracking-wide cursor-pointer select-none hover:text-gray-300 py-1">
+          <span>{{ category }} ({{ tools.length }})</span>
+          <button type="button"
+                  class="text-gray-600 hover:text-gray-400 normal-case tracking-normal font-normal"
+                  @click.stop="toggleAllCategory(category as string)">
+            {{ isAllCategorySelected(category as string) ? 'Deselect all' : 'Select all' }}
+          </button>
         </summary>
+
         <div class="space-y-1 mt-1 ml-2">
-          <div v-for="tool in tools" :key="tool">
+          <div v-for="tool in tools" :key="tool" :data-tool="tool">
             <!-- Tool row -->
             <div class="flex items-center gap-2 py-0.5">
-              <span class="text-xs font-mono text-gray-400 w-40 truncate" :title="tool">{{ tool }}</span>
-              <div class="flex gap-1">
-                <button v-for="m in (['auto', 'requires_approval', 'deny'] as const)" :key="m"
+              <input type="checkbox"
+                     :checked="isToolSelected(tool)"
+                     class="accent-legion-500 shrink-0"
+                     @change="toggleTool(tool, ($event.target as HTMLInputElement).checked)" />
+              <span class="text-xs font-mono text-gray-400 w-36 truncate" :title="tool">{{ tool }}</span>
+
+              <!-- Auth mode toggle (only when selected) -->
+              <div v-if="isToolSelected(tool)" class="flex gap-1">
+                <button v-for="m in (['auto', 'requires_approval'] as const)" :key="m"
                         class="px-1.5 py-0.5 text-xs rounded transition-colors"
-                        :class="getToolMode(tool) === m && !isDefaultMode(tool)
+                        :class="getToolMode(tool) === m
                           ? 'bg-legion-600 text-white'
-                          : getToolMode(tool) === m && isDefaultMode(tool)
-                            ? 'bg-gray-700 text-gray-500 ring-1 ring-gray-600'
-                            : 'bg-gray-800 text-gray-500 hover:bg-gray-700'"
+                          : 'bg-gray-800 text-gray-500 hover:bg-gray-700'"
                         type="button" @click="setToolMode(tool, m)">
                   {{ m === 'requires_approval' ? 'approval' : m }}
                 </button>
               </div>
-              <span v-if="isDefaultMode(tool)" class="text-xs text-gray-600">(default)</span>
-              <button type="button" class="text-xs text-gray-600 hover:text-gray-400 ml-auto"
+
+              <!-- Rules toggle (only when selected) -->
+              <button v-if="isToolSelected(tool)" type="button"
+                      class="text-xs text-gray-600 hover:text-gray-400 ml-auto"
                       @click="toggleRules(tool)">
                 {{ hasRules(tool) ? '▼ rules' : '+ rules' }}
               </button>
             </div>
 
-            <!-- Scope rules editor (inline) -->
-            <div v-if="expandedRules.has(tool)" class="ml-4 mb-2 mt-1 space-y-1.5
+            <!-- Scope rules editor (inline, only when selected + expanded) -->
+            <div v-if="isToolSelected(tool) && expandedRules.has(tool)"
+                 class="ml-6 mb-2 mt-1 space-y-1.5
                         p-2 bg-gray-900/50 border border-gray-700/50 rounded text-xs">
               <div v-for="(rule, ri) in getRules(tool)" :key="ri"
                    class="flex items-start gap-2 p-1.5 bg-gray-800 rounded">
