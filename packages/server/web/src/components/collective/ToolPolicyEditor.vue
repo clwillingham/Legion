@@ -164,6 +164,7 @@ function toggleRules(toolName: string) {
         ...toolModes.value,
         [toolName]: { rules: [{ mode: currentMode }] },
       };
+      emitSelected();
     }
   }
 }
@@ -175,9 +176,14 @@ function addRule(toolName: string) {
 }
 
 function removeRule(toolName: string, index: number) {
-  const rules = getRules(toolName).filter((_, i) => i !== index);
+  const existing = getRules(toolName);
+  const rules = existing.filter((_, i) => i !== index);
   if (rules.length === 0) {
-    const mode = DEFAULT_TOOL_MODES[toolName] ?? 'requires_approval';
+    const ruleMode = existing[index]?.mode;
+    const mode =
+      ruleMode === 'auto' || ruleMode === 'requires_approval'
+        ? ruleMode
+        : (DEFAULT_TOOL_MODES[toolName] ?? 'requires_approval');
     toolModes.value = { ...toolModes.value, [toolName]: { mode } };
     expandedRules.value.delete(toolName);
   } else {
