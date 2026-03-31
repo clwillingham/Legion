@@ -128,9 +128,13 @@ function toggleAllCategory(category: string) {
 function getToolMode(toolName: string): 'auto' | 'requires_approval' {
   const policy = toolModes.value[toolName];
   if (!policy) return DEFAULT_TOOL_MODES[toolName] ?? 'requires_approval';
-  if (isSimplePolicy(policy)) return policy.mode as 'auto' | 'requires_approval';
+  if (isSimplePolicy(policy)) {
+    const m = policy.mode;
+    return (m === 'auto' || m === 'requires_approval') ? m : 'requires_approval';
+  }
   // Rules-based: read first rule's mode
-  return (policy.rules[0]?.mode as 'auto' | 'requires_approval') ?? 'auto';
+  const ruleMode = policy.rules[0]?.mode;
+  return (ruleMode === 'auto' || ruleMode === 'requires_approval') ? ruleMode : 'requires_approval';
 }
 
 function hasRules(toolName: string): boolean {
@@ -173,9 +177,8 @@ function addRule(toolName: string) {
 function removeRule(toolName: string, index: number) {
   const rules = getRules(toolName).filter((_, i) => i !== index);
   if (rules.length === 0) {
-    const updated = { ...toolModes.value };
-    delete updated[toolName];
-    toolModes.value = updated;
+    const mode = DEFAULT_TOOL_MODES[toolName] ?? 'requires_approval';
+    toolModes.value = { ...toolModes.value, [toolName]: { mode } };
     expandedRules.value.delete(toolName);
   } else {
     toolModes.value = { ...toolModes.value, [toolName]: { rules } };
@@ -248,7 +251,9 @@ watch(() => props.modelValue, (val) => {
   if (detected !== preset.value && preset.value !== 'selected') {
     preset.value = detected;
   }
-  toolModes.value = stripWildcard(val);
+  if (detected === 'selected') {
+    toolModes.value = stripWildcard(val);
+  }
 }, { deep: true });
 </script>
 
@@ -305,7 +310,7 @@ watch(() => props.modelValue, (val) => {
         <div class="space-y-1 mt-1 ml-2">
           <div v-for="tool in tools" :key="tool" :data-tool="tool">
             <!-- Tool row -->
-            <div class="flex items-center gap-2 py-0.5">
+            <label class="flex items-center gap-2 py-0.5 cursor-pointer">
               <input type="checkbox"
                      :checked="isToolSelected(tool)"
                      class="accent-legion-500 shrink-0"
@@ -330,7 +335,7 @@ watch(() => props.modelValue, (val) => {
                       @click="toggleRules(tool)">
                 {{ hasRules(tool) ? '▼ rules' : '+ rules' }}
               </button>
-            </div>
+            </label>
 
             <!-- Scope rules editor (inline, only when selected + expanded) -->
             <div v-if="isToolSelected(tool) && expandedRules.has(tool)"
