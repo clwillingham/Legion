@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
-import { useCollective, type Participant, type AgentFormData } from '../composables/useCollective.js';
+import { useCollective, type Participant, type AgentFormData, type ServiceFormData } from '../composables/useCollective.js';
+import { useServices } from '../composables/useServices.js';
 import ParticipantCard from '../components/collective/ParticipantCard.vue';
 import AgentForm from '../components/collective/AgentForm.vue';
+import ServiceForm from '../components/collective/ServiceForm.vue';
+import ServiceDetailPanel from '../components/collective/ServiceDetailPanel.vue';
 
-const { participants, loadParticipants, createAgent, updateParticipant, retireParticipant } = useCollective();
+const { participants, loadParticipants, createAgent, createService, updateParticipant, retireParticipant } = useCollective();
+const { loadServices, startService, stopService, isRunning, activity } = useServices();
 
 // UI state
-const mode = ref<'list' | 'create' | 'edit'>('list');
+const mode = ref<'list' | 'create' | 'createService' | 'edit' | 'detail'>('list');
 const editTarget = ref<Participant | undefined>(undefined);
+const selectedParticipant = ref<Participant | undefined>(undefined);
 const typeFilter = ref<string>('');
 const showRetired = ref(false);
 const retireConfirm = ref<string | null>(null);
@@ -27,10 +32,14 @@ const counts = computed(() => ({
   total: participants.value.length,
   agents: participants.value.filter(p => p.type === 'agent' && p.status === 'active').length,
   users: participants.value.filter(p => p.type === 'user').length,
+  services: participants.value.filter(p => p.type === 'service' && p.status === 'active').length,
   retired: participants.value.filter(p => p.status === 'retired').length,
 }));
 
-onMounted(() => loadParticipants());
+onMounted(() => {
+  loadParticipants();
+  loadServices();
+});
 
 function startCreate() {
   editTarget.value = undefined;
@@ -44,13 +53,27 @@ function startEdit(participant: Participant) {
   error.value = '';
 }
 
-function cancelForm() {
-  mode.value = 'list';
+function startCreateService() {
   editTarget.value = undefined;
+  selectedParticipant.value = undefined;
+  mode.value = 'createService';
   error.value = '';
 }
 
-async function handleSubmit(data: AgentFormData) {
+function showDetail(participant: Participant) {
+  selectedParticipant.value = participant;
+  mode.value = 'detail';
+  error.value = '';
+}
+
+function cancelForm() {
+  mode.value = 'list';
+  editTarget.value = undefined;
+  selectedParticipant.value = undefined;
+  error.value = '';
+}
+
+async function handleAgentSubmit(data: AgentFormData) {
   saving.value = true;
   error.value = '';
   try {
@@ -65,6 +88,35 @@ async function handleSubmit(data: AgentFormData) {
     error.value = err instanceof Error ? err.message : String(err);
   } finally {
     saving.value = false;
+  }
+}
+
+async function handleServiceSubmit(data: ServiceFormData) {
+  saving.value = true;
+  error.value = '';
+  try {
+    await createService(data);
+    mode.value = 'list';
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function handleStart(id: string) {
+  try {
+    await startService(id);
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err);
+  }
+}
+
+async function handleStop(id: string) {
+  try {
+    await stopService(id);
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err);
   }
 }
 
@@ -90,15 +142,21 @@ async function handleRetire(id: string) {
         <h2 class="text-xl font-bold">Collective</h2>
         <p class="text-sm text-gray-500 mt-0.5">
           {{ counts.agents }} agent{{ counts.agents !== 1 ? 's' : '' }},
-          {{ counts.users }} user{{ counts.users !== 1 ? 's' : '' }}
+          {{ counts.users }} user{{ counts.users !== 1 ? 's' : '' }},
+          {{ counts.services }} service{{ counts.services !== 1 ? 's' : '' }}
           <span v-if="counts.retired"> · {{ counts.retired }} retired</span>
         </p>
       </div>
-      <button
-        v-if="mode === 'list'"
-        class="px-4 py-2 bg-legion-600 hover:bg-legion-500 text-white text-sm rounded transition-colors"
-        @click="startCreate"
-      >New Agent</button>
+      <div v-if="mode === 'list'" class="flex items-center gap-2">
+        <button
+          class="px-4 py-2 bg-legion-600 hover:bg-legion-500 text-white text-sm rounded transition-colors"
+          @click="startCreate"
+        >New Agent</button>
+        <button
+          class="px-4 py-2 bg-legion-600 hover:bg-legion-500 text-white text-sm rounded transition-colors"
+          @click="startCreateService"
+        >New Service</button>
+      </div>
     </div>
 
     <!-- Error banner -->
@@ -108,11 +166,30 @@ async function handleRetire(id: string) {
     </div>
 
     <!-- Form (create/edit) -->
-    <div v-if="mode !== 'list'" class="mb-6">
+    <div v-if="mode === 'create' || mode === 'edit'" class="mb-6">
       <AgentForm
         :existing="editTarget"
-        @submit="handleSubmit"
+        @submit="handleAgentSubmit"
         @cancel="cancelForm"
+      />
+    </div>
+
+    <div v-if="mode === 'createService'" class="mb-6">
+      <ServiceForm
+        :participants="participants"
+        @submit="handleServiceSubmit"
+        @cancel="cancelForm"
+      />
+    </div>
+
+    <div v-if="mode === 'detail' && selectedParticipant" class="mb-6">
+      <ServiceDetailPanel
+        :participant="selectedParticipant"
+        :running="isRunning(selectedParticipant.id)"
+        :activity="activity"
+        @close="cancelForm"
+        @start="handleStart"
+        @stop="handleStop"
       />
     </div>
 
@@ -126,6 +203,7 @@ async function handleRetire(id: string) {
         <option value="agent">Agents</option>
         <option value="user">Users</option>
         <option value="mock">Mocks</option>
+        <option value="service">Services</option>
       </select>
       <label class="flex items-center gap-1.5 text-sm text-gray-400 cursor-pointer">
         <input v-model="showRetired" type="checkbox" class="accent-legion-500" />
@@ -139,8 +217,12 @@ async function handleRetire(id: string) {
         v-for="p in filteredParticipants"
         :key="p.id"
         :participant="p"
+        :running="p.type === 'service' ? isRunning(p.id) : undefined"
         @edit="startEdit"
         @retire="handleRetire"
+        @detail="showDetail"
+        @start="handleStart"
+        @stop="handleStop"
       />
     </div>
 
