@@ -9,6 +9,9 @@ export const listSkillsTool: Tool = {
     properties: {},
   },
   async execute(_args: unknown, context: ToolContext): Promise<ToolResult> {
+    if (!context.skillRegistry) {
+      return { status: 'error', error: 'Skills are not available in this context.' };
+    }
     const skills = context.skillRegistry.list();
     if (skills.length === 0) {
       return {
@@ -38,6 +41,9 @@ export const activateSkillTool: Tool = {
     required: ['name'],
   },
   async execute(args: unknown, context: ToolContext): Promise<ToolResult> {
+    if (!context.skillRegistry) {
+      return { status: 'error', error: 'Skills are not available in this context.' };
+    }
     const { name } = args as { name: string };
     const entry = context.skillRegistry.get(name);
     if (!entry) {
