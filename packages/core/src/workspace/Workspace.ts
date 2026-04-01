@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { homedir } from 'node:os';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { Storage } from './Storage.js';
 import { Config } from '../config/Config.js';
@@ -20,6 +21,9 @@ import { processTools } from '../tools/process-tools.js';
 import { approvalTools } from '../tools/approval-tools.js';
 import { PendingApprovalRegistry } from '../authorization/PendingApprovalRegistry.js';
 import { WorkspaceToolLoader } from '../tools/WorkspaceToolLoader.js';
+import { SkillLoader } from '../skills/SkillLoader.js';
+import { SkillRegistry } from '../skills/SkillRegistry.js';
+import { skillTools } from '../skills/skill-tools.js';
 import { ServiceManager } from '../services/ServiceManager.js';
 import { ServiceRuntime } from '../services/ServiceRuntime.js';
 import { CronService } from '../services/built-in/cron.js';
@@ -50,6 +54,7 @@ export class Workspace {
   readonly toolRegistry: ToolRegistry;
   readonly runtimeRegistry: RuntimeRegistry;
   readonly eventBus: EventBus;
+  readonly skillRegistry: SkillRegistry;
 
   /**
    * Shared registry for paused agent conversations awaiting caller approval.
@@ -75,6 +80,7 @@ export class Workspace {
     this.runtimeRegistry = new RuntimeRegistry();
     this.eventBus = new EventBus();
     this.pendingApprovalRegistry = new PendingApprovalRegistry();
+    this.skillRegistry = new SkillRegistry();
     const approvalLog = new ApprovalLog(this.storage.scope('sessions'));
     this._authEngine = new AuthEngine({ approvalLog, eventBus: this.eventBus });
   }
@@ -107,6 +113,24 @@ export class Workspace {
     const toolsDir = resolve(this.root, this.config.get('toolsDir') ?? './tools');
     const toolLoader = new WorkspaceToolLoader(toolsDir, this.toolRegistry);
     await toolLoader.load();
+
+    // Load skills from project and user directories
+    const skillLoader = new SkillLoader();
+    const skillLocations = [
+      { path: resolve(this.root, '.agents', 'skills'), scope: 'project' as const },
+      { path: resolve(homedir(), '.agents', 'skills'), scope: 'user' as const },
+    ];
+    const skillEntries = await skillLoader.load(skillLocations);
+    for (const entry of skillEntries) {
+      this.skillRegistry.register(entry);
+    }
+
+    // Register skill tools
+    for (const tool of skillTools) {
+      if (!this.toolRegistry.has(tool.name)) {
+        this.toolRegistry.register(tool);
+      }
+    }
 
     // Initialize service manager if enabled
     const servicesConfig = this.config.get('services');
