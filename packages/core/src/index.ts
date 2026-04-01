@@ -299,3 +299,11 @@ export {
   serviceTools,
 } from './tools/service-tools.js';
 export { WorkspaceToolLoader } from './tools/WorkspaceToolLoader.js';
+
+// --- Skills ---
+export type { SkillEntry } from './skills/SkillEntry.js';
+export { SkillEntrySchema } from './skills/SkillEntry.js';
+export { SkillLoader } from './skills/SkillLoader.js';
+export type { SkillLocation } from './skills/SkillLoader.js';
+export { SkillRegistry } from './skills/SkillRegistry.js';
+export { listSkillsTool, activateSkillTool, skillTools } from './skills/skill-tools.js';
