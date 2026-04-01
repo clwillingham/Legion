@@ -137,6 +137,14 @@ export const WorkspaceConfigSchema = z.object({
     daemonTickMs: z.number().default(5000),
   }).default({}),
 
+  /** Services configuration. */
+  services: z.object({
+    /** Whether to start services on workspace initialization. */
+    enabled: z.boolean().default(true),
+    /** Directory to scan for workspace-local service type JS modules. */
+    servicesDir: z.string().default('./services'),
+  }).default({}),
+
   /** Session startup strategy: 'new' always creates a fresh session, 'resume-if-blank' (default)
    *  resumes the last session only if it has no conversations, 'resume-last' always resumes. */
   sessionStartup: z.enum(['new', 'resume-if-blank', 'resume-last']).default('resume-if-blank'),
@@ -156,3 +164,4 @@ export type RuntimeLimits = z.infer<typeof RuntimeLimitsSchema>;
 export type AuthPolicy = z.infer<typeof AuthPolicySchema>;
 export type ProcessManagementConfig = z.infer<typeof ProcessManagementSchema>;
 export type ProviderConfigEntry = z.infer<typeof ProviderConfigSchema>;
+export type ServicesConfig = z.infer<typeof WorkspaceConfigSchema>['services'];

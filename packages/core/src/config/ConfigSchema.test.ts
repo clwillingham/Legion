@@ -27,3 +27,23 @@ describe('WorkspaceConfigSchema extensions', () => {
     expect(result.data?.triggerDaemon?.enabled).toBe(false)
   })
 })
+
+describe('services config', () => {
+  it('defaults services.enabled to true', () => {
+    const config = WorkspaceConfigSchema.parse({});
+    expect(config.services.enabled).toBe(true);
+  });
+
+  it('defaults services.servicesDir to ./services', () => {
+    const config = WorkspaceConfigSchema.parse({});
+    expect(config.services.servicesDir).toBe('./services');
+  });
+
+  it('accepts custom services config', () => {
+    const config = WorkspaceConfigSchema.parse({
+      services: { enabled: false, servicesDir: './my-services' },
+    });
+    expect(config.services.enabled).toBe(false);
+    expect(config.services.servicesDir).toBe('./my-services');
+  });
+});
