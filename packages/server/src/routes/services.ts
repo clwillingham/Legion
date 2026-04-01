@@ -27,7 +27,7 @@ export async function serviceRoutes(
     // Find the service participant config
     // (We need access to the workspace's collective for this)
     try {
-      const participant = (workspace as any).collective?.get(id);
+      const participant = workspace.collective.get(id);
       if (!participant || participant.type !== 'service') {
         return reply.code(404).send({ error: `No service participant found with ID "${id}"` });
       }

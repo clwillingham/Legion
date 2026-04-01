@@ -6,8 +6,8 @@ export async function collectiveRoutes(fastify: FastifyInstance, opts: { workspa
 
   fastify.get('/collective/participants', async (request) => {
     const { type, status } = request.query as { type?: string; status?: string };
-    const filter: { type?: 'agent' | 'user' | 'mock'; status?: 'active' | 'retired' } = {};
-    if (type === 'agent' || type === 'user' || type === 'mock') filter.type = type;
+    const filter: { type?: 'agent' | 'user' | 'mock' | 'service'; status?: 'active' | 'retired' } = {};
+    if (type === 'agent' || type === 'user' || type === 'mock' || type === 'service') filter.type = type;
     if (status === 'active' || status === 'retired') filter.status = status;
     return workspace.collective.listFromDisk(filter);
   });
