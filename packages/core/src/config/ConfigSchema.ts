@@ -127,16 +127,6 @@ export const WorkspaceConfigSchema = z.object({
   /** Directory to scan for workspace-local tool JS modules. */
   toolsDir: z.string().default('./tools'),
 
-  /** Directory to scan for workspace-local trigger type JS modules. */
-  triggersDir: z.string().default('./triggers'),
-
-  /** Trigger daemon configuration. */
-  triggerDaemon: z.object({
-    enabled: z.boolean().default(false),
-    registryPath: z.string().default('.legion/triggers/registry.json'),
-    daemonTickMs: z.number().default(5000),
-  }).default({}),
-
   /** Services configuration. */
   services: z.object({
     /** Whether to start services on workspace initialization. */
