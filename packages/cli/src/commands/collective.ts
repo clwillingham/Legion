@@ -7,6 +7,7 @@ import {
   AgentConfigSchema,
   UserConfigSchema,
   MockConfigSchema,
+  ServiceConfigSchema,
 } from '@legion-collective/core';
 import { resolve } from 'node:path';
 
@@ -36,8 +37,11 @@ collectiveCommand
     console.log(chalk.bold(`Collective (${participants.length} participants):\n`));
     for (const p of participants) {
       const status = p.status === 'retired' ? chalk.red('retired') : chalk.green('active');
+      const typeLabel = p.type === 'service' && 'serviceType' in p
+        ? `service:${(p as Record<string, unknown>).serviceType}`
+        : p.type;
       console.log(
-        `  ${chalk.cyan(p.id)} — ${p.name} [${p.type}] (${status})`,
+        `  ${chalk.cyan(p.id)} — ${p.name} [${typeLabel}] (${status})`,
       );
       if (p.description) console.log(chalk.dim(`    ${p.description}`));
     }
@@ -58,6 +62,7 @@ collectiveCommand
         { name: 'Agent (AI)', value: 'agent' },
         { name: 'User (Human)', value: 'user' },
         { name: 'Mock (Testing)', value: 'mock' },
+        { name: 'Service (Background)', value: 'service' },
       ],
     });
 
@@ -125,7 +130,7 @@ collectiveCommand
         description: description || `User: ${name}`,
         medium: { type: 'cli' },
       });
-    } else {
+    } else if (type === 'mock') {
       config = MockConfigSchema.parse({
         id,
         name,
@@ -133,6 +138,57 @@ collectiveCommand
         description: description || `Mock: ${name}`,
         responses: [{ trigger: '*', response: 'Mock response.' }],
       });
+    } else if (type === 'service') {
+      const serviceType = await input({
+        message: 'Service type (e.g., cron, webhook):',
+        validate: (val) => val.trim().length > 0 ? true : 'Service type is required',
+      });
+
+      const autoStartStr = await select({
+        message: 'Auto-start on session?',
+        choices: [
+          { name: 'Yes', value: 'yes' },
+          { name: 'No', value: 'no' },
+        ],
+      });
+
+      const canReceiveStr = await select({
+        message: 'Can receive messages?',
+        choices: [
+          { name: 'No', value: 'no' },
+          { name: 'Yes', value: 'yes' },
+        ],
+      });
+
+      const serviceConfigStr = await input({
+        message: 'Service config (JSON):',
+        default: '{}',
+        validate: (val) => {
+          try {
+            const parsed = JSON.parse(val);
+            if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+              return 'Must be a JSON object';
+            }
+            return true;
+          } catch {
+            return 'Invalid JSON';
+          }
+        },
+      });
+
+      config = ServiceConfigSchema.parse({
+        id,
+        name,
+        type: 'service',
+        description: description || `Service: ${name}`,
+        serviceType,
+        serviceConfig: JSON.parse(serviceConfigStr),
+        autoStart: autoStartStr === 'yes',
+        canReceive: canReceiveStr === 'yes',
+      });
+    } else {
+      console.log(chalk.red(`✗ Unknown participant type: ${type}`));
+      return;
     }
 
     workspace.collective.save(config);
