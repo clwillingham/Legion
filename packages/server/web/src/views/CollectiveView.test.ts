@@ -11,6 +11,7 @@ const mockLoadParticipants = vi.fn();
 const mockCreateAgent = vi.fn();
 const mockUpdateParticipant = vi.fn();
 const mockRetireParticipant = vi.fn();
+const mockCreateService = vi.fn();
 
 vi.mock('../composables/useCollective.js', async (importOriginal) => {
   const actual = await importOriginal() as Record<string, unknown>;
@@ -20,6 +21,7 @@ vi.mock('../composables/useCollective.js', async (importOriginal) => {
       participants: mockParticipants,
       loadParticipants: mockLoadParticipants,
       createAgent: mockCreateAgent,
+      createService: mockCreateService,
       updateParticipant: mockUpdateParticipant,
       retireParticipant: mockRetireParticipant,
     }),
@@ -31,6 +33,18 @@ vi.mock('../composables/useTools.js', () => ({
   useTools: () => ({
     list: vi.fn().mockResolvedValue([]),
     execute: vi.fn().mockResolvedValue({ status: 'error', error: 'not available' }),
+  }),
+}));
+
+vi.mock('../composables/useServices.js', () => ({
+  useServices: () => ({
+    runningServices: { value: new Map() },
+    serviceTypes: { value: [] },
+    activity: { value: [] },
+    loadServices: vi.fn(),
+    startService: vi.fn(),
+    stopService: vi.fn(),
+    isRunning: vi.fn().mockReturnValue(false),
   }),
 }));
 
@@ -159,5 +173,43 @@ describe('CollectiveView', () => {
     const wrapper = mount(CollectiveView);
     expect(wrapper.find('select').exists()).toBe(true);
     expect(wrapper.find('input[type="checkbox"]').exists()).toBe(true);
+  });
+
+  it('shows Services option in type filter dropdown', () => {
+    const wrapper = mount(CollectiveView);
+    const select = wrapper.find('select');
+    const options = select.findAll('option');
+    const values = options.map(o => (o.element as HTMLOptionElement).value);
+    expect(values).toContain('service');
+  });
+
+  it('shows service count in stats bar', () => {
+    mockParticipants.value = [
+      makeParticipant({ id: 'a1', type: 'agent', status: 'active' }),
+      makeParticipant({ id: 's1', type: 'service', status: 'active', serviceType: 'cron', model: undefined, tools: {} }),
+    ];
+    const wrapper = mount(CollectiveView);
+    expect(wrapper.text()).toContain('1 service');
+  });
+
+  it('shows "New Service" button in list mode', () => {
+    const wrapper = mount(CollectiveView);
+    const btn = wrapper.findAll('button').find(b => b.text() === 'New Service');
+    expect(btn).toBeTruthy();
+  });
+
+  it('renders service participants in the grid', () => {
+    mockParticipants.value = [
+      makeParticipant({ id: 's1', type: 'service', name: 'Cron Service', serviceType: 'cron', model: undefined, tools: {} }),
+    ];
+    const wrapper = mount(CollectiveView);
+    expect(wrapper.text()).toContain('Cron Service');
+  });
+
+  it('switches to service create mode when New Service clicked', async () => {
+    const wrapper = mount(CollectiveView);
+    const btn = wrapper.findAll('button').find(b => b.text() === 'New Service')!;
+    await btn.trigger('click');
+    expect(wrapper.text()).toContain('Create Service');
   });
 });
