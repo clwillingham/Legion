@@ -39,7 +39,7 @@ export type MockResponse = z.infer<typeof MockResponseSchema>;
 
 export const ParticipantConfigSchema = z.object({
   id: z.string(),
-  type: z.enum(['agent', 'user', 'mock']),
+  type: z.enum(['agent', 'user', 'mock', 'service']),
   name: z.string(),
   description: z.string(),
   tools: z.record(ToolPolicySchema).default({}),
@@ -105,6 +105,22 @@ export const MockConfigSchema = ParticipantConfigSchema.extend({
 export type MockConfig = z.infer<typeof MockConfigSchema>;
 
 // ============================================================
+// Service Config
+// ============================================================
+
+export const ServiceConfigSchema = ParticipantConfigSchema.extend({
+  type: z.literal('service'),
+  serviceType: z.string(),
+  serviceConfig: z.record(z.unknown()).default({}),
+  canReceive: z.boolean().default(false),
+  autoStart: z.boolean().default(true),
+  session: z.enum(['active', 'named']).default('active'),
+  sessionName: z.string().optional(),
+});
+
+export type ServiceConfig = z.infer<typeof ServiceConfigSchema>;
+
+// ============================================================
 // Discriminated union of all participant types
 // ============================================================
 
@@ -112,6 +128,7 @@ export const AnyParticipantConfigSchema = z.discriminatedUnion('type', [
   AgentConfigSchema,
   UserConfigSchema,
   MockConfigSchema,
+  ServiceConfigSchema,
 ]);
 
 export type AnyParticipantConfig = z.infer<typeof AnyParticipantConfigSchema>;

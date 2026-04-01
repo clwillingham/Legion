@@ -6,6 +6,7 @@ export type {
   AgentConfig,
   UserConfig,
   MockConfig,
+  ServiceConfig,
   AnyParticipantConfig,
   MockResponse,
   MediumConfig,
@@ -14,6 +15,7 @@ export {
   AgentConfigSchema,
   UserConfigSchema,
   MockConfigSchema,
+  ServiceConfigSchema,
   AnyParticipantConfigSchema,
 } from './collective/Participant.js';
 export { Collective } from './collective/Collective.js';
