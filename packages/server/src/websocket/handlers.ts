@@ -20,7 +20,7 @@ export function setupWSHandlers(
   webRuntime: WebRuntime,
   getApprovalHandler: () => ((requestId: string, approved: boolean, reason?: string) => void) | null,
 ): void {
-  ws.on('message', async (raw) => {
+  ws.on('message', async (raw: Buffer) => {
     let msg: ClientMessage;
     try {
       msg = JSON.parse(raw.toString());

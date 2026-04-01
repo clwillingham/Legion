@@ -23,7 +23,7 @@ Thumbs.db
 .vscode/
 !.vscode/settings.json
 .idea/
-
+.agents/
 # Coverage
 coverage/
 .worktrees/

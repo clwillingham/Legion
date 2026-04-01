@@ -178,6 +178,10 @@ export type {
   ProcessErrorEvent,
   ConversationUpdatedEvent,
   ConversationMessageReplacedEvent,
+  ServiceStartedEvent,
+  ServiceStoppedEvent,
+  ServiceErrorEvent,
+  ServiceMessageSentEvent,
 } from './events/events.js';
 export { EventBus } from './events/EventBus.js';
 
@@ -267,15 +271,31 @@ export {
   getProcessRegistry,
 } from './tools/process-tools.js';
 
-// --- Triggers ---
-export { TriggerDaemon } from './triggers/TriggerDaemon.js';
-export { TriggerRegistry } from './triggers/TriggerRegistry.js';
-export type { TriggerType } from './triggers/TriggerType.js';
-export type { TriggerEntry, TriggerAction, TriggerOnError } from './triggers/TriggerEntry.js';
-export { TriggerEntrySchema, TriggerActionSchema, TriggerOnErrorSchema } from './triggers/TriggerEntry.js';
-export { cronTrigger } from './triggers/built-in/cron.js';
-export { delayTrigger } from './triggers/built-in/delay.js';
-export { inboxMessageTrigger } from './triggers/built-in/inbox-message.js';
-export { loadWorkspaceTriggerTypes } from './triggers/workspace-trigger-loader.js';
+// --- Services ---
+export type {
+  ServiceType,
+  ServiceInstance,
+  ErrorAction,
+} from './services/ServiceType.js';
+export { BaseService } from './services/BaseService.js';
+export type { ServiceContext, ServiceContextOptions } from './services/ServiceContext.js';
+export { createServiceContext } from './services/ServiceContext.js';
+export { ServiceManager } from './services/ServiceManager.js';
+export type { ServiceManagerOptions, RunningServiceInfo, ServiceTypeInfo } from './services/ServiceManager.js';
+export { ServiceRuntime } from './services/ServiceRuntime.js';
+export { loadWorkspaceServiceTypes } from './services/service-loader.js';
+export { CronService } from './services/built-in/cron.js';
+export type { CronJob, CronJobConfig } from './services/built-in/cron.js';
+export {
+  registerCronJobTool,
+  listCronJobsTool,
+  cancelCronJobTool,
+  cronTools,
+} from './tools/cron-tools.js';
+export {
+  listServicesTool,
+  startServiceTool,
+  stopServiceTool,
+  serviceTools,
+} from './tools/service-tools.js';
 export { WorkspaceToolLoader } from './tools/WorkspaceToolLoader.js';
-export { createTriggerTools } from './tools/trigger-tools.js';
