@@ -183,4 +183,150 @@ describe('ParticipantCard', () => {
     });
     expect(wrapper.text()).toContain('cli');
   });
+
+  it('renders service type pill for service participants', () => {
+    const wrapper = mount(ParticipantCard, {
+      props: {
+        participant: makeParticipant({
+          type: 'service',
+          name: 'Cron Service',
+          serviceType: 'cron',
+          model: undefined,
+          systemPrompt: undefined,
+          tools: {},
+        }),
+      },
+    });
+    expect(wrapper.text()).toContain('cron');
+  });
+
+  it('shows running status when running prop is true', () => {
+    const wrapper = mount(ParticipantCard, {
+      props: {
+        participant: makeParticipant({
+          type: 'service',
+          serviceType: 'cron',
+          model: undefined,
+          tools: {},
+        }),
+        running: true,
+      },
+    });
+    expect(wrapper.text()).toContain('Running');
+  });
+
+  it('shows stopped status when running prop is false', () => {
+    const wrapper = mount(ParticipantCard, {
+      props: {
+        participant: makeParticipant({
+          type: 'service',
+          serviceType: 'cron',
+          model: undefined,
+          tools: {},
+        }),
+        running: false,
+      },
+    });
+    expect(wrapper.text()).toContain('Stopped');
+  });
+
+  it('shows Start button when service is stopped', () => {
+    const wrapper = mount(ParticipantCard, {
+      props: {
+        participant: makeParticipant({
+          type: 'service',
+          serviceType: 'cron',
+          model: undefined,
+          tools: {},
+        }),
+        running: false,
+      },
+    });
+    expect(wrapper.findAll('button').some(b => b.text() === 'Start')).toBe(true);
+  });
+
+  it('shows Stop button when service is running', () => {
+    const wrapper = mount(ParticipantCard, {
+      props: {
+        participant: makeParticipant({
+          type: 'service',
+          serviceType: 'cron',
+          model: undefined,
+          tools: {},
+        }),
+        running: true,
+      },
+    });
+    expect(wrapper.findAll('button').some(b => b.text() === 'Stop')).toBe(true);
+  });
+
+  it('emits start event when Start clicked', async () => {
+    const wrapper = mount(ParticipantCard, {
+      props: {
+        participant: makeParticipant({
+          id: 'svc-1',
+          type: 'service',
+          serviceType: 'cron',
+          model: undefined,
+          tools: {},
+        }),
+        running: false,
+      },
+    });
+    const btn = wrapper.findAll('button').find(b => b.text() === 'Start')!;
+    await btn.trigger('click');
+    expect(wrapper.emitted('start')).toBeTruthy();
+    expect(wrapper.emitted('start')![0]).toEqual(['svc-1']);
+  });
+
+  it('emits stop event when Stop clicked', async () => {
+    const wrapper = mount(ParticipantCard, {
+      props: {
+        participant: makeParticipant({
+          id: 'svc-1',
+          type: 'service',
+          serviceType: 'cron',
+          model: undefined,
+          tools: {},
+        }),
+        running: true,
+      },
+    });
+    const btn = wrapper.findAll('button').find(b => b.text() === 'Stop')!;
+    await btn.trigger('click');
+    expect(wrapper.emitted('stop')).toBeTruthy();
+    expect(wrapper.emitted('stop')![0]).toEqual(['svc-1']);
+  });
+
+  it('emits detail when service card body clicked', async () => {
+    const p = makeParticipant({
+      type: 'service',
+      serviceType: 'cron',
+      model: undefined,
+      tools: {},
+    });
+    const wrapper = mount(ParticipantCard, {
+      props: { participant: p, running: false },
+    });
+    await wrapper.find('[data-testid="card-body"]').trigger('click');
+    expect(wrapper.emitted('detail')).toBeTruthy();
+    expect(wrapper.emitted('detail')![0]).toEqual([p]);
+  });
+
+  it('hides Edit/Retire buttons for service participants', () => {
+    const wrapper = mount(ParticipantCard, {
+      props: {
+        participant: makeParticipant({
+          type: 'service',
+          serviceType: 'cron',
+          model: undefined,
+          tools: {},
+        }),
+        running: false,
+      },
+    });
+    const buttons = wrapper.findAll('button');
+    expect(buttons.some(b => b.text() === 'Edit')).toBe(false);
+    expect(buttons.some(b => b.text() === 'Retire')).toBe(false);
+  });
 });
