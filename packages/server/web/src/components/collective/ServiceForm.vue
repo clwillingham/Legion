@@ -6,7 +6,7 @@ import ToolPolicyEditor from './ToolPolicyEditor.vue';
 import ApprovalAuthorityEditor from './ApprovalAuthorityEditor.vue';
 import type { ToolPolicy, ApprovalAuthority } from '../../composables/useCollective.js';
 
-const props = defineProps<{
+defineProps<{
   participants?: Participant[];
 }>();
 
