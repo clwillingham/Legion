@@ -13,6 +13,8 @@ const emit = defineEmits<{
   close: [];
   start: [id: string];
   stop: [id: string];
+  edit: [participant: Participant];
+  remove: [id: string];
 }>();
 
 const filteredActivity = computed(() =>
@@ -52,6 +54,10 @@ const configJson = computed(() => {
       <!-- Controls -->
       <div class="flex items-center gap-2">
         <button
+          class="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-gray-300 text-sm rounded transition-colors"
+          @click="emit('edit', participant)"
+        >Edit</button>
+        <button
           v-if="!running"
           class="px-4 py-2 bg-green-700 hover:bg-green-600 text-white text-sm rounded transition-colors"
           @click="emit('start', participant.id)"
@@ -61,6 +67,10 @@ const configJson = computed(() => {
           class="px-4 py-2 bg-red-700 hover:bg-red-600 text-white text-sm rounded transition-colors"
           @click="emit('stop', participant.id)"
         >Stop</button>
+        <button
+          class="px-4 py-2 bg-red-900/50 hover:bg-red-800 text-red-400 text-sm rounded transition-colors"
+          @click="emit('remove', participant.id)"
+        >Remove</button>
       </div>
     </div>
 

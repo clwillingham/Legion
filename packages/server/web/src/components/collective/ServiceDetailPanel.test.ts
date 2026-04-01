@@ -100,4 +100,42 @@ describe('ServiceDetailPanel', () => {
     expect(wrapper.text()).toContain('"cron"');
     expect(wrapper.text()).toContain('0 9 * * *');
   });
+
+  // ── Edit & Remove tests ──────────────────────────────────────
+
+  it('shows Edit button', () => {
+    const wrapper = mount(ServiceDetailPanel, {
+      props: { participant: makeService(), running: false, activity: [] },
+    });
+    const btn = wrapper.findAll('button').find(b => b.text() === 'Edit');
+    expect(btn).toBeTruthy();
+  });
+
+  it('emits edit event when Edit clicked', async () => {
+    const wrapper = mount(ServiceDetailPanel, {
+      props: { participant: makeService(), running: false, activity: [] },
+    });
+    const btn = wrapper.findAll('button').find(b => b.text() === 'Edit')!;
+    await btn.trigger('click');
+    expect(wrapper.emitted('edit')).toBeTruthy();
+    expect(wrapper.emitted('edit')![0]).toEqual([wrapper.props('participant')]);
+  });
+
+  it('shows Remove button', () => {
+    const wrapper = mount(ServiceDetailPanel, {
+      props: { participant: makeService(), running: false, activity: [] },
+    });
+    const btn = wrapper.findAll('button').find(b => b.text() === 'Remove');
+    expect(btn).toBeTruthy();
+  });
+
+  it('emits remove event when Remove clicked', async () => {
+    const wrapper = mount(ServiceDetailPanel, {
+      props: { participant: makeService(), running: false, activity: [] },
+    });
+    const btn = wrapper.findAll('button').find(b => b.text() === 'Remove')!;
+    await btn.trigger('click');
+    expect(wrapper.emitted('remove')).toBeTruthy();
+    expect(wrapper.emitted('remove')![0]).toEqual(['cron-svc']);
+  });
 });

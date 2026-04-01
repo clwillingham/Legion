@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { ref } from 'vue';
 import ServiceForm from './ServiceForm.vue';
+import type { Participant } from '../../composables/useCollective.js';
 
 vi.mock('../../composables/useServices.js', () => ({
   useServices: () => ({
@@ -20,6 +21,22 @@ vi.mock('../../composables/useTools.js', () => ({
     execute: vi.fn().mockResolvedValue({ status: 'error', error: 'not available' }),
   }),
 }));
+
+function makeService(overrides: Partial<Participant> = {}): Participant {
+  return {
+    id: 'cron-svc',
+    type: 'service',
+    name: 'Cron Service',
+    description: 'Runs cron jobs',
+    status: 'active',
+    tools: {},
+    serviceType: 'cron',
+    serviceConfig: { cron: '0 9 * * *' },
+    autoStart: true,
+    canReceive: false,
+    ...overrides,
+  };
+}
 
 describe('ServiceForm', () => {
   it('renders "Create Service" heading', () => {
@@ -106,5 +123,77 @@ describe('ServiceForm', () => {
     const cancelBtn = wrapper.findAll('button').find(b => b.text() === 'Cancel')!;
     await cancelBtn.trigger('click');
     expect(wrapper.emitted('cancel')).toBeTruthy();
+  });
+
+  // ── Edit mode tests ──────────────────────────────────────────
+
+  it('shows "Edit Service" heading when existing prop is provided', () => {
+    const wrapper = mount(ServiceForm, {
+      props: { existing: makeService() },
+    });
+    expect(wrapper.text()).toContain('Edit Service');
+  });
+
+  it('pre-fills fields from existing service', () => {
+    const svc = makeService({
+      name: 'My Cron',
+      description: 'Daily reports',
+      serviceType: 'cron',
+      serviceConfig: { cron: '0 9 * * *' },
+      autoStart: false,
+      canReceive: true,
+    });
+    const wrapper = mount(ServiceForm, { props: { existing: svc } });
+
+    const idInput = wrapper.findAll('input[type="text"]').find(
+      i => (i.element as HTMLInputElement).placeholder === 'my-service',
+    )!;
+    expect((idInput.element as HTMLInputElement).value).toBe('cron-svc');
+
+    const nameInput = wrapper.findAll('input[type="text"]').find(
+      i => (i.element as HTMLInputElement).placeholder === 'My Service',
+    )!;
+    expect((nameInput.element as HTMLInputElement).value).toBe('My Cron');
+
+    const descInput = wrapper.findAll('input[type="text"]').find(
+      i => (i.element as HTMLInputElement).placeholder === 'What does this service do?',
+    )!;
+    expect((descInput.element as HTMLInputElement).value).toBe('Daily reports');
+
+    const textarea = wrapper.find('textarea');
+    expect((textarea.element as HTMLTextAreaElement).value).toContain('"cron"');
+  });
+
+  it('disables ID input in edit mode', () => {
+    const wrapper = mount(ServiceForm, {
+      props: { existing: makeService() },
+    });
+    const idInput = wrapper.findAll('input[type="text"]').find(
+      i => (i.element as HTMLInputElement).placeholder === 'my-service',
+    )!;
+    expect((idInput.element as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it('shows "Save Changes" button in edit mode', () => {
+    const wrapper = mount(ServiceForm, {
+      props: { existing: makeService() },
+    });
+    const submitBtn = wrapper.findAll('button').find(b => b.text() === 'Save Changes');
+    expect(submitBtn).toBeTruthy();
+  });
+
+  it('does not auto-generate ID from name in edit mode', async () => {
+    const wrapper = mount(ServiceForm, {
+      props: { existing: makeService() },
+    });
+    const nameInput = wrapper.findAll('input[type="text"]').find(
+      i => (i.element as HTMLInputElement).placeholder === 'My Service',
+    )!;
+    await nameInput.setValue('Completely Different Name');
+
+    const idInput = wrapper.findAll('input[type="text"]').find(
+      i => (i.element as HTMLInputElement).placeholder === 'my-service',
+    )!;
+    expect((idInput.element as HTMLInputElement).value).toBe('cron-svc');
   });
 });

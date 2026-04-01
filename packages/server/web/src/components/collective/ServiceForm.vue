@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import type { Participant, ServiceFormData } from '../../composables/useCollective.js';
 import { useServices } from '../../composables/useServices.js';
 import ToolPolicyEditor from './ToolPolicyEditor.vue';
 import ApprovalAuthorityEditor from './ApprovalAuthorityEditor.vue';
 import type { ToolPolicy, ApprovalAuthority } from '../../composables/useCollective.js';
 
-defineProps<{
+const props = defineProps<{
+  existing?: Participant;
   participants?: Participant[];
 }>();
 
@@ -15,34 +16,40 @@ const emit = defineEmits<{
   cancel: [];
 }>();
 
+const isEdit = computed(() => !!props.existing);
+
 const { serviceTypes, loadServices } = useServices();
 
 onMounted(() => loadServices());
 
 // ── Identity ──────────────────────────────────────────────────
-const id = ref('');
-const name = ref('');
-const description = ref('');
+const id = ref(props.existing?.id ?? '');
+const name = ref(props.existing?.name ?? '');
+const description = ref(props.existing?.description ?? '');
 const idEdited = ref(false);
 
-// Auto-generate ID from name (skip if user manually edited)
+// Auto-generate ID from name (skip if user manually edited or in edit mode)
 watch(name, (val) => {
-  if (val && !idEdited.value) {
+  if (!isEdit.value && val && !idEdited.value) {
     id.value = val.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   }
 });
 
 // ── Service Config ───────────────────────────────────────────
-const serviceType = ref('');
-const autoStart = ref(true);
-const canReceive = ref(false);
-const serviceConfigJson = ref('{}');
+const serviceType = ref(props.existing?.serviceType ?? '');
+const autoStart = ref(props.existing?.autoStart ?? true);
+const canReceive = ref(props.existing?.canReceive ?? false);
+const serviceConfigJson = ref(
+  props.existing?.serviceConfig
+    ? JSON.stringify(props.existing.serviceConfig, null, 2)
+    : '{}',
+);
 
 // ── Tool Authorization ──────────────────────────────────────
-const tools = ref<Record<string, ToolPolicy>>({});
+const tools = ref<Record<string, ToolPolicy>>(props.existing?.tools ?? {});
 
 // ── Approval Authority ──────────────────────────────────────
-const approvalAuthority = ref<ApprovalAuthority>({});
+const approvalAuthority = ref<ApprovalAuthority>(props.existing?.approvalAuthority ?? {});
 
 // ── Submission ──────────────────────────────────────────────
 const error = ref('');
@@ -93,7 +100,7 @@ function handleSubmit() {
 
 <template>
   <div class="bg-gray-800 border border-gray-700 rounded-lg p-6">
-    <h3 class="text-lg font-medium text-gray-200 mb-4">Create Service</h3>
+    <h3 class="text-lg font-medium text-gray-200 mb-4">{{ isEdit ? 'Edit Service' : 'Create Service' }}</h3>
 
     <form class="space-y-4" @submit.prevent="handleSubmit">
       <!-- ═══ Service Type ═══ -->
@@ -120,8 +127,9 @@ function handleSubmit() {
           v-model="id"
           type="text"
           placeholder="my-service"
+          :disabled="isEdit"
           class="w-full bg-gray-900 border border-gray-700 rounded px-3 py-2 text-sm text-gray-200
-                 focus:outline-none focus:border-gray-500"
+                 focus:outline-none focus:border-gray-500 disabled:opacity-50 disabled:cursor-not-allowed"
           @input="idEdited = true"
         />
       </div>
@@ -205,7 +213,7 @@ function handleSubmit() {
         <button
           type="submit"
           class="px-4 py-2 bg-legion-600 hover:bg-legion-500 text-white text-sm rounded transition-colors"
-        >Create Service</button>
+        >{{ isEdit ? 'Save Changes' : 'Create Service' }}</button>
         <button
           type="button"
           class="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-gray-300 text-sm rounded transition-colors"

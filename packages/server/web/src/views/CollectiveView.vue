@@ -11,7 +11,7 @@ const { participants, loadParticipants, createAgent, createService, updatePartic
 const { loadServices, startService, stopService, isRunning, activity } = useServices();
 
 // UI state
-const mode = ref<'list' | 'create' | 'createService' | 'edit' | 'detail'>('list');
+const mode = ref<'list' | 'create' | 'createService' | 'edit' | 'editService' | 'detail'>('list');
 const editTarget = ref<Participant | undefined>(undefined);
 const selectedParticipant = ref<Participant | undefined>(undefined);
 const typeFilter = ref<string>('');
@@ -19,6 +19,12 @@ const showRetired = ref(false);
 const retireConfirm = ref<string | null>(null);
 const saving = ref(false);
 const error = ref('');
+
+const retireTarget = computed(() => {
+  if (!retireConfirm.value) return undefined;
+  return participants.value.find(p => p.id === retireConfirm.value);
+});
+const isServiceRetire = computed(() => retireTarget.value?.type === 'service');
 
 const filteredParticipants = computed(() => {
   return participants.value.filter((p) => {
@@ -60,6 +66,13 @@ function startCreateService() {
   error.value = '';
 }
 
+function startEditService(participant: Participant) {
+  editTarget.value = participant;
+  selectedParticipant.value = undefined;
+  mode.value = 'editService';
+  error.value = '';
+}
+
 function showDetail(participant: Participant) {
   selectedParticipant.value = participant;
   mode.value = 'detail';
@@ -95,8 +108,13 @@ async function handleServiceSubmit(data: ServiceFormData) {
   saving.value = true;
   error.value = '';
   try {
-    await createService(data);
+    if (mode.value === 'editService') {
+      await updateParticipant(data.id, data);
+    } else {
+      await createService(data);
+    }
     mode.value = 'list';
+    editTarget.value = undefined;
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err);
   } finally {
@@ -128,6 +146,10 @@ async function handleRetire(id: string) {
   try {
     await retireParticipant(id);
     retireConfirm.value = null;
+    if (mode.value === 'detail') {
+      mode.value = 'list';
+      selectedParticipant.value = undefined;
+    }
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err);
   }
@@ -174,8 +196,9 @@ async function handleRetire(id: string) {
       />
     </div>
 
-    <div v-if="mode === 'createService'" class="mb-6">
+    <div v-if="mode === 'createService' || mode === 'editService'" class="mb-6">
       <ServiceForm
+        :existing="editTarget"
         :participants="participants"
         @submit="handleServiceSubmit"
         @cancel="cancelForm"
@@ -190,6 +213,8 @@ async function handleRetire(id: string) {
         @close="cancelForm"
         @start="handleStart"
         @stop="handleStop"
+        @edit="startEditService"
+        @remove="handleRetire"
       />
     </div>
 
@@ -233,10 +258,10 @@ async function handleRetire(id: string) {
       @click.self="retireConfirm = null"
     >
       <div class="bg-gray-800 border border-gray-700 rounded-lg p-6 max-w-sm mx-4">
-        <h3 class="text-gray-200 font-medium mb-2">Retire agent?</h3>
+        <h3 class="text-gray-200 font-medium mb-2">{{ isServiceRetire ? 'Remove service?' : 'Retire agent?' }}</h3>
         <p class="text-sm text-gray-400 mb-4">
           This will mark <span class="text-gray-300 font-mono">{{ retireConfirm }}</span> as retired.
-          Retired agents can no longer be targeted for communication.
+          {{ isServiceRetire ? 'Retired services can no longer be started.' : 'Retired agents can no longer be targeted for communication.' }}
         </p>
         <div class="flex justify-end gap-2">
           <button

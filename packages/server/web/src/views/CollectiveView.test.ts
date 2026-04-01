@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mount } from '@vue/test-utils';
+import { ref } from 'vue';
 import CollectiveView from './CollectiveView.vue';
 import type { Participant } from '../composables/useCollective.js';
 
@@ -38,9 +39,9 @@ vi.mock('../composables/useTools.js', () => ({
 
 vi.mock('../composables/useServices.js', () => ({
   useServices: () => ({
-    runningServices: { value: new Map() },
-    serviceTypes: { value: [] },
-    activity: { value: [] },
+    runningServices: ref(new Map()),
+    serviceTypes: ref([]),
+    activity: ref([]),
     loadServices: vi.fn(),
     startService: vi.fn(),
     stopService: vi.fn(),
@@ -211,5 +212,92 @@ describe('CollectiveView', () => {
     const btn = wrapper.findAll('button').find(b => b.text() === 'New Service')!;
     await btn.trigger('click');
     expect(wrapper.text()).toContain('Create Service');
+  });
+
+  it('switches to service edit mode from detail panel Edit button', async () => {
+    const svc = makeParticipant({
+      id: 's1',
+      type: 'service',
+      name: 'Cron Svc',
+      serviceType: 'cron',
+      serviceConfig: {},
+      autoStart: true,
+      canReceive: false,
+      model: undefined,
+      tools: {},
+    });
+    mockParticipants.value = [svc];
+    const wrapper = mount(CollectiveView);
+
+    // Click card to show detail
+    const card = wrapper.find('[data-testid="card-body"]');
+    await card.trigger('click');
+
+    // Now click Edit in the detail panel
+    const editBtn = wrapper.findAll('button').find(b => b.text() === 'Edit');
+    expect(editBtn).toBeTruthy();
+    await editBtn!.trigger('click');
+
+    // Should show ServiceForm in edit mode
+    expect(wrapper.text()).toContain('Edit Service');
+  });
+
+  it('handles service update via edit form submission', async () => {
+    const svc = makeParticipant({
+      id: 's1',
+      type: 'service',
+      name: 'Cron Svc',
+      serviceType: 'cron',
+      serviceConfig: {},
+      autoStart: true,
+      canReceive: false,
+      model: undefined,
+      tools: {},
+    });
+    mockParticipants.value = [svc];
+    mockUpdateParticipant.mockResolvedValueOnce(svc);
+    const wrapper = mount(CollectiveView);
+
+    // Navigate: card click → detail → edit
+    const card = wrapper.find('[data-testid="card-body"]');
+    await card.trigger('click');
+    const editBtn = wrapper.findAll('button').find(b => b.text() === 'Edit')!;
+    await editBtn.trigger('click');
+
+    // Submit the form
+    const form = wrapper.find('form');
+    await form.trigger('submit');
+
+    // updateParticipant should have been called (not createService)
+    expect(mockUpdateParticipant).toHaveBeenCalled();
+    expect(mockCreateService).not.toHaveBeenCalled();
+  });
+
+  it('shows remove confirmation modal for services', async () => {
+    const svc = makeParticipant({
+      id: 's1',
+      type: 'service',
+      name: 'Cron Svc',
+      serviceType: 'cron',
+      serviceConfig: {},
+      autoStart: true,
+      canReceive: false,
+      model: undefined,
+      tools: {},
+    });
+    mockParticipants.value = [svc];
+    const wrapper = mount(CollectiveView);
+
+    // Navigate to detail
+    const card = wrapper.find('[data-testid="card-body"]');
+    await card.trigger('click');
+
+    // Click Remove
+    const removeBtn = wrapper.findAll('button').find(b => b.text() === 'Remove');
+    expect(removeBtn).toBeTruthy();
+    await removeBtn!.trigger('click');
+
+    // Should show confirmation
+    expect(wrapper.text()).toContain('Remove service?');
   });
 });
