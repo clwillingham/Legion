@@ -179,6 +179,39 @@ export interface TriggerDeactivatedEvent {
   timestamp: Date;
 }
 
+// ── Service Events ──────────────────────────────────────────
+
+export interface ServiceStartedEvent {
+  type: 'service:started';
+  serviceId: string;
+  serviceType: string;
+  timestamp: Date;
+}
+
+export interface ServiceStoppedEvent {
+  type: 'service:stopped';
+  serviceId: string;
+  serviceType: string;
+  reason: 'completed' | 'manual' | 'error';
+  timestamp: Date;
+}
+
+export interface ServiceErrorEvent {
+  type: 'service:error';
+  serviceId: string;
+  serviceType: string;
+  error: string;
+  errorAction: string;
+  timestamp: Date;
+}
+
+export interface ServiceMessageSentEvent {
+  type: 'service:message:sent';
+  serviceId: string;
+  targetId: string;
+  timestamp: Date;
+}
+
 /**
  * Union of all event types.
  */
@@ -201,7 +234,11 @@ export type LegionEvent =
   | ConversationMessageReplacedEvent
   | TriggerFiredEvent
   | TriggerErrorEvent
-  | TriggerDeactivatedEvent;
+  | TriggerDeactivatedEvent
+  | ServiceStartedEvent
+  | ServiceStoppedEvent
+  | ServiceErrorEvent
+  | ServiceMessageSentEvent;
 
 /**
  * Map event type strings to their event interfaces.
@@ -226,4 +263,8 @@ export type EventMap = {
   'trigger:fired': TriggerFiredEvent;
   'trigger:error': TriggerErrorEvent;
   'trigger:deactivated': TriggerDeactivatedEvent;
+  'service:started': ServiceStartedEvent;
+  'service:stopped': ServiceStoppedEvent;
+  'service:error': ServiceErrorEvent;
+  'service:message:sent': ServiceMessageSentEvent;
 };
