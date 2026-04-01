@@ -20,18 +20,16 @@ import { processTools } from '../tools/process-tools.js';
 import { approvalTools } from '../tools/approval-tools.js';
 import { PendingApprovalRegistry } from '../authorization/PendingApprovalRegistry.js';
 import { WorkspaceToolLoader } from '../tools/WorkspaceToolLoader.js';
-import { TriggerRegistry } from '../triggers/TriggerRegistry.js';
-import { TriggerDaemon } from '../triggers/TriggerDaemon.js';
-import { createTriggerTools } from '../tools/trigger-tools.js';
-import { cronTrigger } from '../triggers/built-in/cron.js';
-import { delayTrigger } from '../triggers/built-in/delay.js';
-import { inboxMessageTrigger } from '../triggers/built-in/inbox-message.js';
-import { loadWorkspaceTriggerTypes } from '../triggers/workspace-trigger-loader.js';
+import { ServiceManager } from '../services/ServiceManager.js';
+import { ServiceRuntime } from '../services/ServiceRuntime.js';
+import { CronService } from '../services/built-in/cron.js';
+import { loadWorkspaceServiceTypes } from '../services/service-loader.js';
+import { cronTools } from '../tools/cron-tools.js';
+import { serviceTools } from '../tools/service-tools.js';
 import type { Session } from '../communication/Session.js';
 import { AuthEngine } from '../authorization/AuthEngine.js';
-import type { RuntimeContext } from '../runtime/ParticipantRuntime.js';
-import type { AnyParticipantConfig } from '../collective/Participant.js';
 import { ApprovalLog } from '../authorization/ApprovalLog.js';
+import type { ServiceConfig } from '../collective/Participant.js';
 
 /**
  * Workspace — the root context for a Legion project.
@@ -59,9 +57,13 @@ export class Workspace {
    */
   readonly pendingApprovalRegistry: PendingApprovalRegistry;
 
-  private triggerRegistry: TriggerRegistry | null = null;
-  private triggerDaemon: TriggerDaemon | null = null;
+  private _serviceManager: ServiceManager | null = null;
   private _activeSession: Session | null = null;
+
+  /** Access the service manager. Available after initialize(). */
+  get serviceManager(): ServiceManager | null {
+    return this._serviceManager;
+  }
   private readonly _authEngine: AuthEngine;
 
   constructor(root: string) {
@@ -106,61 +108,38 @@ export class Workspace {
     const toolLoader = new WorkspaceToolLoader(toolsDir, this.toolRegistry);
     await toolLoader.load();
 
-    // Start trigger daemon if enabled
-    const daemonConfig = this.config.get('triggerDaemon');
-    if (daemonConfig?.enabled) {
-      const registryPath = resolve(this.root, daemonConfig.registryPath);
-      const triggersDir = resolve(this.root, this.config.get('triggersDir') ?? './triggers');
-      const customTriggerTypes = await loadWorkspaceTriggerTypes(triggersDir);
-      const allTypes = [cronTrigger, delayTrigger, inboxMessageTrigger, ...customTriggerTypes];
-
-      this.triggerRegistry = new TriggerRegistry(registryPath);
-      this.triggerDaemon = new TriggerDaemon({
-        registry: this.triggerRegistry,
-        triggerTypes: allTypes,
-        onAction: async (action, event) => {
-          const session = this._activeSession;
-          if (!session) return;
-          const participant = session.collective.get(action.invokeAgent);
-          if (!participant) return; // agent deleted since trigger was registered
-          const payload =
-            Object.keys(event).length > 0
-              ? `${action.context}\n\nEvent data:\n${JSON.stringify(event, null, 2)}`
-              : action.context;
-          await session.send(
-            action.invokeAgent,
-            action.invokeAgent,
-            payload,
-            undefined,
-            this._buildTriggerContext(participant, session),
-          );
-        },
-        onNotify: async (participantId, message) => {
-          const session = this._activeSession;
-          if (!session) return;
-          const participant = session.collective.get(participantId);
-          if (!participant) return; // participant deleted since trigger was registered
-          await session.send(
-            participantId,
-            participantId,
-            message,
-            undefined,
-            this._buildTriggerContext(participant, session),
-          );
-        },
-        daemonTickMs: daemonConfig.daemonTickMs,
+    // Initialize service manager if enabled
+    const servicesConfig = this.config.get('services');
+    if (servicesConfig?.enabled !== false) {
+      this._serviceManager = new ServiceManager({
+        toolRegistry: this.toolRegistry,
+        config: this.config,
         eventBus: this.eventBus,
+        storage: this.storage,
+        workspaceRoot: this.root,
+        authEngine: this._authEngine,
+        pendingApprovalRegistry: this.pendingApprovalRegistry,
       });
 
-      const knownTypes = allTypes.map(t => t.name);
-      const { registerTrigger, cancelTrigger, listTriggers, updateTrigger } =
-        createTriggerTools(this.triggerRegistry, knownTypes);
-      this.toolRegistry.register(registerTrigger);
-      this.toolRegistry.register(cancelTrigger);
-      this.toolRegistry.register(listTriggers);
-      this.toolRegistry.register(updateTrigger);
+      // Register built-in service types
+      this._serviceManager.registerType(new CronService());
 
-      await this.triggerDaemon.start();
+      // Load custom service types from workspace
+      const servicesDir = resolve(this.root, servicesConfig?.servicesDir ?? './services');
+      const customTypes = await loadWorkspaceServiceTypes(servicesDir);
+      for (const type of customTypes) {
+        this._serviceManager.registerType(type);
+      }
+
+      // Register service and cron tools
+      for (const tool of [...serviceTools, ...cronTools]) {
+        if (!this.toolRegistry.has(tool.name)) {
+          this.toolRegistry.register(tool);
+        }
+      }
+
+      // Register ServiceRuntime for 'service' participant type
+      this.runtimeRegistry.register('service', () => new ServiceRuntime(this._serviceManager!));
     }
 
     // Create default participants if this is a fresh workspace
@@ -170,22 +149,6 @@ export class Workspace {
 
     // Load collective from disk
     await this.collective.load();
-  }
-
-  private _buildTriggerContext(participant: AnyParticipantConfig, session: Session): RuntimeContext {
-    return {
-      participant,
-      conversation: null as never,
-      session,
-      communicationDepth: 0,
-      toolRegistry: this.toolRegistry,
-      config: this.config,
-      eventBus: this.eventBus,
-      storage: this.storage,
-      workspaceRoot: this.root,
-      authEngine: this._authEngine,
-      pendingApprovalRegistry: this.pendingApprovalRegistry,
-    };
   }
 
   /**
@@ -266,20 +229,48 @@ export class Workspace {
   }
 
   /**
-   * Shut down the workspace — stops the trigger daemon if running.
+   * Shut down the workspace — stops all services.
    */
   async shutdown(): Promise<void> {
+    await this._serviceManager?.stopAll();
     this.setActiveSession(null);
-    await this.triggerDaemon?.stop();
   }
 
   /**
-   * Register the currently active session so trigger actions can be routed into it.
+   * Register the currently active session so services can be routed into it.
    * Call this whenever the active session changes (startup, session switch).
    * Pass null to unregister (e.g. before shutdown).
    */
   setActiveSession(session: Session | null): void {
     this._activeSession = session;
+    this._serviceManager?.setSession(session);
+  }
+
+  /**
+   * Start all services with autoStart: true.
+   * Call this after setActiveSession() so services have a session to work with.
+   */
+  async startServices(): Promise<void> {
+    if (!this._serviceManager || !this._activeSession) return;
+
+    const participants = this.collective.list();
+    for (const p of participants) {
+      if (p.type === 'service' && (p as ServiceConfig).autoStart !== false) {
+        try {
+          await this._serviceManager.start(p as ServiceConfig);
+        } catch (error) {
+          // Log startup failure via eventBus but don't fail workspace initialization
+          this.eventBus.emit({
+            type: 'service:error' as const,
+            serviceId: p.id,
+            serviceType: (p as ServiceConfig).serviceType,
+            error: error instanceof Error ? error.message : String(error),
+            errorAction: 'stop',
+            timestamp: new Date(),
+          });
+        }
+      }
+    }
   }
 
   /**
