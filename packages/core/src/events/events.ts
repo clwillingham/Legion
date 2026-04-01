@@ -150,32 +150,36 @@ export interface ConversationMessageReplacedEvent {
   timestamp: Date;
 }
 
-// ── Trigger Events ──────────────────────────────────────────
+// ── Service Events ──────────────────────────────────────────
 
-export interface TriggerFiredEvent {
-  type: 'trigger:fired';
-  triggerId: string;
-  triggerType: string;
-  invokedAgent: string;
-  payload: Record<string, unknown>;
+export interface ServiceStartedEvent {
+  type: 'service:started';
+  serviceId: string;
+  serviceType: string;
   timestamp: Date;
 }
 
-export interface TriggerErrorEvent {
-  type: 'trigger:error';
-  triggerId: string;
-  triggerType: string;
+export interface ServiceStoppedEvent {
+  type: 'service:stopped';
+  serviceId: string;
+  serviceType: string;
+  reason: 'completed' | 'manual' | 'error';
+  timestamp: Date;
+}
+
+export interface ServiceErrorEvent {
+  type: 'service:error';
+  serviceId: string;
+  serviceType: string;
   error: string;
-  attempt: number;
-  maxAttempts: number;
+  errorAction: string;
   timestamp: Date;
 }
 
-export interface TriggerDeactivatedEvent {
-  type: 'trigger:deactivated';
-  triggerId: string;
-  triggerType: string;
-  reason: 'completed' | 'retries_exhausted';
+export interface ServiceMessageSentEvent {
+  type: 'service:message:sent';
+  serviceId: string;
+  targetId: string;
   timestamp: Date;
 }
 
@@ -199,9 +203,10 @@ export type LegionEvent =
   | ProcessErrorEvent
   | ConversationUpdatedEvent
   | ConversationMessageReplacedEvent
-  | TriggerFiredEvent
-  | TriggerErrorEvent
-  | TriggerDeactivatedEvent;
+  | ServiceStartedEvent
+  | ServiceStoppedEvent
+  | ServiceErrorEvent
+  | ServiceMessageSentEvent;
 
 /**
  * Map event type strings to their event interfaces.
@@ -223,7 +228,8 @@ export type EventMap = {
   'process:error': ProcessErrorEvent;
   'conversation:updated': ConversationUpdatedEvent;
   'conversation:message-replaced': ConversationMessageReplacedEvent;
-  'trigger:fired': TriggerFiredEvent;
-  'trigger:error': TriggerErrorEvent;
-  'trigger:deactivated': TriggerDeactivatedEvent;
+  'service:started': ServiceStartedEvent;
+  'service:stopped': ServiceStoppedEvent;
+  'service:error': ServiceErrorEvent;
+  'service:message:sent': ServiceMessageSentEvent;
 };

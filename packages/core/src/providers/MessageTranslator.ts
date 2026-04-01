@@ -83,13 +83,40 @@ export interface OpenAIToolDef {
  *
  * Anthropic requires strict alternation of user/assistant roles.
  * Tool results are wrapped in user messages.
+ *
+ * Resilience: if the conversation was interrupted mid-flight (e.g. a process
+ * crash while a communicate call was in-flight), there may be `tool_use`
+ * blocks with no corresponding `tool_result`. We inject synthetic error
+ * `tool_result` blocks so the API call succeeds and the agent can recover.
+ * Consecutive same-role messages are merged into one to satisfy Anthropic's
+ * strict role-alternation requirement.
  */
 export function toAnthropicMessages(messages: Message[]): AnthropicMessage[] {
-  const result: AnthropicMessage[] = [];
+  const raw: AnthropicMessage[] = [];
+
+  // Track tool_use IDs emitted by the last assistant message that still need
+  // a corresponding tool_result in the next user message.
+  const pendingToolUseIds: string[] = [];
+
+  const flushPending = (): AnthropicContentBlock[] => {
+    const blocks: AnthropicContentBlock[] = pendingToolUseIds.map((id) => ({
+      type: 'tool_result' as const,
+      tool_use_id: id,
+      content: 'Tool result lost due to unexpected interruption.',
+      is_error: true,
+    }));
+    pendingToolUseIds.length = 0;
+    return blocks;
+  };
 
   for (const msg of messages) {
     if (msg.role === 'assistant' && msg.toolCalls?.length) {
-      // Assistant message with tool calls → content blocks
+      // If a previous assistant turn had unresolved tool_use IDs (shouldn't
+      // happen in a well-formed conversation), flush them now.
+      if (pendingToolUseIds.length > 0) {
+        raw.push({ role: 'user', content: flushPending() });
+      }
+
       const blocks: AnthropicContentBlock[] = [];
 
       if (msg.content) {
@@ -103,12 +130,13 @@ export function toAnthropicMessages(messages: Message[]): AnthropicMessage[] {
           name: tc.tool,
           input: (tc.args as Record<string, unknown>) ?? {},
         });
+        pendingToolUseIds.push(tc.id);
       }
 
-      result.push({ role: 'assistant', content: blocks });
+      raw.push({ role: 'assistant', content: blocks });
     } else if (msg.toolResults?.length) {
-      // Tool results → user message with tool_result blocks
-      // Anthropic requires tool results to come as user role messages
+      // Tool results → user message with tool_result blocks.
+      // Anthropic requires tool results to come as user role messages.
       const blocks: AnthropicContentBlock[] = msg.toolResults.map((tr) => ({
         type: 'tool_result' as const,
         tool_use_id: tr.toolCallId,
@@ -116,13 +144,61 @@ export function toAnthropicMessages(messages: Message[]): AnthropicMessage[] {
         is_error: tr.status === 'error' ? true : undefined,
       }));
 
-      result.push({ role: 'user', content: blocks });
+      // Mark covered IDs as resolved.
+      for (const tr of msg.toolResults) {
+        const idx = pendingToolUseIds.indexOf(tr.toolCallId);
+        if (idx >= 0) pendingToolUseIds.splice(idx, 1);
+      }
+
+      // If there are still unresolved IDs (partial result message), inject
+      // synthetic errors for the remainder.
+      if (pendingToolUseIds.length > 0) {
+        blocks.push(...flushPending());
+      }
+
+      raw.push({ role: 'user', content: blocks });
     } else {
-      // Plain text message
-      result.push({
-        role: msg.role,
-        content: msg.content,
-      });
+      // Plain text message. If this is a user message and there are pending
+      // tool_use IDs (conversation was interrupted), inject synthetic errors
+      // as a separate user entry — the merge pass below will combine them.
+      if (msg.role === 'user' && pendingToolUseIds.length > 0) {
+        raw.push({ role: 'user', content: flushPending() });
+      }
+      raw.push({ role: msg.role, content: msg.content });
+    }
+  }
+
+  // Flush any remaining pending tool_use IDs at end of messages.
+  if (pendingToolUseIds.length > 0) {
+    raw.push({ role: 'user', content: flushPending() });
+  }
+
+  // Merge consecutive same-role messages. Anthropic requires strict
+  // user/assistant alternation; consecutive user messages occur when the
+  // conversation is in a broken/interrupted state.
+  return mergeConsecutiveAnthropicMessages(raw);
+}
+
+/**
+ * Merge consecutive messages with the same role by combining their content
+ * blocks. Strings are promoted to `{ type: 'text' }` blocks before merging.
+ */
+function mergeConsecutiveAnthropicMessages(messages: AnthropicMessage[]): AnthropicMessage[] {
+  const result: AnthropicMessage[] = [];
+
+  for (const msg of messages) {
+    const last = result[result.length - 1];
+
+    if (last && last.role === msg.role) {
+      // Same role as last — merge content.
+      const toBlocks = (
+        c: string | AnthropicContentBlock[],
+      ): AnthropicContentBlock[] =>
+        Array.isArray(c) ? c : [{ type: 'text' as const, text: c }];
+
+      last.content = [...toBlocks(last.content), ...toBlocks(msg.content)];
+    } else {
+      result.push({ ...msg });
     }
   }
 
@@ -137,6 +213,11 @@ export function toAnthropicMessages(messages: Message[]): AnthropicMessage[] {
  * - Plain text messages → `{ role: 'user' | 'assistant', content }` messages
  * - Assistant messages with tool calls → message with `tool_calls` array
  * - Tool results → `{ role: 'tool', tool_call_id, content }` messages
+ *
+ * Resilience: if the conversation was interrupted mid-flight, there may be
+ * `tool_calls` with no corresponding `role: 'tool'` results. Synthetic error
+ * tool messages are injected so the API call succeeds and the agent can
+ * recover gracefully.
  */
 export function toOpenAIMessages(
   messages: Message[],
@@ -148,9 +229,27 @@ export function toOpenAIMessages(
     result.push({ role: 'system', content: systemPrompt });
   }
 
+  // Track tool_call IDs that still need a matching role:'tool' response.
+  const pendingToolCallIds: string[] = [];
+
+  const flushPending = (): void => {
+    for (const id of pendingToolCallIds) {
+      result.push({
+        role: 'tool',
+        content: 'Tool result lost due to unexpected interruption.',
+        tool_call_id: id,
+      });
+    }
+    pendingToolCallIds.length = 0;
+  };
+
   for (const msg of messages) {
     if (msg.role === 'assistant' && msg.toolCalls?.length) {
-      // Assistant message with tool calls
+      // If a previous assistant turn had unresolved tool_calls, flush them.
+      if (pendingToolCallIds.length > 0) {
+        flushPending();
+      }
+
       result.push({
         role: 'assistant',
         content: msg.content || null,
@@ -163,22 +262,42 @@ export function toOpenAIMessages(
           },
         })),
       });
+
+      for (const tc of msg.toolCalls) {
+        pendingToolCallIds.push(tc.id);
+      }
     } else if (msg.toolResults?.length) {
-      // Tool results → one message per tool result
+      // Tool results → one message per tool result.
       for (const tr of msg.toolResults) {
         result.push({
           role: 'tool',
           content: tr.result,
           tool_call_id: tr.toolCallId,
         });
+        const idx = pendingToolCallIds.indexOf(tr.toolCallId);
+        if (idx >= 0) pendingToolCallIds.splice(idx, 1);
+      }
+
+      // Any still-pending IDs were not covered — inject synthetic errors.
+      if (pendingToolCallIds.length > 0) {
+        flushPending();
       }
     } else {
-      // Plain text message
+      // Plain text message. If there are pending tool_call IDs (interrupted
+      // conversation), inject synthetic tool messages before the user message.
+      if (pendingToolCallIds.length > 0) {
+        flushPending();
+      }
       result.push({
         role: msg.role,
         content: msg.content,
       });
     }
+  }
+
+  // Flush any remaining pending tool_call IDs at end of messages.
+  if (pendingToolCallIds.length > 0) {
+    flushPending();
   }
 
   return result;

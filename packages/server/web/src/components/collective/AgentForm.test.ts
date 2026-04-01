@@ -244,6 +244,29 @@ describe('AgentForm', () => {
     expect(modelInput?.exists()).toBe(true);
   });
 
+  it('creates agent with empty tools by default (no wildcard)', async () => {
+    const wrapper = mount(AgentForm);
+    await flushPromises();
+
+    const inputs = wrapper.findAll('input[type="text"]');
+    await inputs[0].setValue('my-agent');
+    await inputs[1].setValue('My Agent');
+    const textarea = wrapper.find('textarea');
+    await textarea.setValue('Be helpful');
+
+    const modelInput = wrapper.findAll('input[type="text"]').find(
+      i => (i.element as HTMLInputElement).placeholder === 'model-id'
+    );
+    if (modelInput) await modelInput.setValue('test-model');
+
+    await wrapper.find('form').trigger('submit');
+
+    const data = wrapper.emitted('submit')![0][0] as Record<string, unknown>;
+    const tools = data.tools as Record<string, unknown>;
+    expect('*' in tools).toBe(false);
+    expect(tools).toEqual({});
+  });
+
   it('pre-fills runtime config from existing participant', () => {
     const agent = makeAgent({
       runtimeConfig: {

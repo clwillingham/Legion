@@ -128,6 +128,8 @@ export function createDefaultURAgent(options: DefaultParticipantOptions = {}): A
       file_read: { mode: 'auto' },
       file_write: { mode: 'requires_approval' },
       list_participants: { mode: 'auto' },
+      list_skills: { mode: 'auto' },
+      activate_skill: { mode: 'auto' },
     },
     // UR Agent can approve file writes and process execution for any agent it delegates to,
     // reducing friction in common workflows without bypassing the user for sensitive operations.
@@ -164,6 +166,8 @@ export function createDefaultResourceAgent(options: DefaultParticipantOptions = 
       modify_agent: { mode: 'requires_approval' },
       retire_agent: { mode: 'requires_approval' },
       list_participants: { mode: 'auto' },
+      list_skills: { mode: 'auto' },
+      activate_skill: { mode: 'auto' },
     },
     approvalAuthority: {},
     status: 'active',

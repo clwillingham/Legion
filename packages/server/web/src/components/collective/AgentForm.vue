@@ -152,7 +152,7 @@ const systemPrompt = ref(props.existing?.systemPrompt ?? '');
 
 // ── Tool Authorization ────────────────────────────────────────
 const tools = ref<Record<string, ToolPolicy>>(
-  props.existing?.tools ? { ...props.existing.tools } : { '*': { mode: 'auto' } },
+  props.existing?.tools ? { ...props.existing.tools } : {},
 );
 
 // ── Approval Authority ────────────────────────────────────────

@@ -304,37 +304,18 @@ describe('LegionServer REST API', () => {
     });
   });
 
-  describe('GET /api/triggers', () => {
-    it('should return 200 with an empty array when no triggers registered', async () => {
+  describe('GET /api/services', () => {
+    it('should return 200 with running and types arrays', async () => {
       const response = await server.app.inject({
         method: 'GET',
-        url: '/api/triggers',
+        url: '/api/services',
       });
       expect(response.statusCode).toBe(200);
-      const body = response.json();
-      expect(Array.isArray(body)).toBe(true);
-    });
-  });
-
-  describe('PATCH /api/triggers/:id', () => {
-    it('should return 404 for unknown trigger id', async () => {
-      const response = await server.app.inject({
-        method: 'PATCH',
-        url: '/api/triggers/nonexistent',
-        payload: { active: false },
-        headers: { 'content-type': 'application/json' },
-      });
-      expect(response.statusCode).toBe(404);
-    });
-  });
-
-  describe('DELETE /api/triggers/:id', () => {
-    it('should return 404 for unknown trigger id', async () => {
-      const response = await server.app.inject({
-        method: 'DELETE',
-        url: '/api/triggers/nonexistent',
-      });
-      expect(response.statusCode).toBe(404);
+      const body = JSON.parse(response.body);
+      expect(body).toHaveProperty('running');
+      expect(body).toHaveProperty('types');
+      expect(Array.isArray(body.running)).toBe(true);
+      expect(Array.isArray(body.types)).toBe(true);
     });
   });
 });

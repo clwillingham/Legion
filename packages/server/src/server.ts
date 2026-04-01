@@ -24,7 +24,7 @@ import { processRoutes } from './routes/processes.js';
 import { fileRoutes } from './routes/files.js';
 import { configRoutes } from './routes/config.js';
 import { toolRoutes } from './routes/tools.js';
-import { triggerRoutes } from './routes/triggers.js';
+import { serviceRoutes } from './routes/services.js';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 
@@ -108,6 +108,7 @@ export class LegionServer {
       workspaceRoot: this.workspace.root,
       authEngine: this.authEngine,
       pendingApprovalRegistry: this.workspace.pendingApprovalRegistry,
+      skillRegistry: this.workspace.skillRegistry,
     };
   }
 
@@ -160,7 +161,7 @@ export class LegionServer {
         await app.register(fileRoutes, { workspace: this.workspace });
         await app.register(configRoutes, { workspace: this.workspace });
         await app.register(toolRoutes, { workspace: this.workspace, getServer });
-        await app.register(triggerRoutes, { workspace: this.workspace });
+        await app.register(serviceRoutes, { workspace: this.workspace });
       },
       { prefix: '/api' },
     );

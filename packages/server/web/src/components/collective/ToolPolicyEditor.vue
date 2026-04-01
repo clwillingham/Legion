@@ -13,28 +13,35 @@ const emit = defineEmits<{
   'update:modelValue': [value: Record<string, ToolPolicy>];
 }>();
 
-type PresetMode = 'all-auto' | 'all-approval' | 'per-tool';
+type PresetMode = 'all-auto' | 'all-approval' | 'selected';
 type ToolMode = 'auto' | 'requires_approval' | 'deny';
 
 // Detect preset from value
 function detectPreset(tools: Record<string, ToolPolicy>): PresetMode {
-  const keys = Object.keys(tools);
-  if (keys.length === 0) return 'all-auto';
-  if (keys.length === 1 && '*' in tools) {
+  if ('*' in tools) {
     const p = tools['*'];
     if (isSimplePolicy(p)) {
       if (p.mode === 'auto') return 'all-auto';
       if (p.mode === 'requires_approval') return 'all-approval';
     }
   }
-  return 'per-tool';
+  // No wildcard (including empty {}) → selected tools only
+  return 'selected';
 }
 
 const preset = ref<PresetMode>(detectPreset(props.modelValue));
 
-// Per-tool configuration state
-const toolModes = ref<Record<string, ToolPolicy>>({ ...props.modelValue });
-const wildcardMode = ref<ToolMode>('requires_approval');
+// Strip wildcard from initial toolModes — only explicit per-tool entries
+function stripWildcard(map: Record<string, ToolPolicy>): Record<string, ToolPolicy> {
+  const result: Record<string, ToolPolicy> = {};
+  for (const [k, v] of Object.entries(map)) {
+    if (k !== '*') result[k] = v;
+  }
+  return result;
+}
+
+// Per-tool state — keys are tool names, no '*' entry
+const toolModes = ref<Record<string, ToolPolicy>>(stripWildcard(props.modelValue));
 
 // Dynamic tool list from server
 const { execute } = useTools();
@@ -43,7 +50,6 @@ const loadingTools = ref(false);
 
 // Determine tool categories to display
 const toolCategories = computed(() => {
-  // Merge dynamic tools with known categories
   const result: Record<string, string[]> = {};
   for (const [cat, tools] of Object.entries(TOOL_CATEGORIES)) {
     result[cat] = [...tools];
@@ -60,18 +66,6 @@ const toolCategories = computed(() => {
 // Expanded rules editors per tool
 const expandedRules = ref<Set<string>>(new Set());
 
-// Initialize wildcard mode from existing config
-function initFromValue() {
-  if ('*' in props.modelValue) {
-    const wc = props.modelValue['*'];
-    if (isSimplePolicy(wc)) {
-      wildcardMode.value = wc.mode;
-    }
-  }
-}
-
-initFromValue();
-
 onMounted(async () => {
   loadingTools.value = true;
   try {
@@ -87,16 +81,60 @@ onMounted(async () => {
   }
 });
 
-function getToolMode(toolName: string): ToolMode {
-  const policy = toolModes.value[toolName];
-  if (!policy) return wildcardMode.value;
-  if (isSimplePolicy(policy)) return policy.mode;
-  // For rules-based, show the first rule's mode as the primary
-  return 'auto';
+// ── Selected mode helpers ──────────────────────────────────────
+
+const selectedCount = computed(() => Object.keys(toolModes.value).length);
+
+function isToolSelected(toolName: string): boolean {
+  return toolName in toolModes.value;
 }
 
-function isDefaultMode(toolName: string): boolean {
-  return !(toolName in toolModes.value);
+function toggleTool(toolName: string, checked: boolean) {
+  const updated = { ...toolModes.value };
+  if (checked) {
+    const defaultMode = DEFAULT_TOOL_MODES[toolName] ?? 'requires_approval';
+    updated[toolName] = { mode: defaultMode };
+  } else {
+    delete updated[toolName];
+    expandedRules.value.delete(toolName);
+  }
+  toolModes.value = updated;
+  emitSelected();
+}
+
+function isAllCategorySelected(category: string): boolean {
+  const tools = toolCategories.value[category] ?? [];
+  return tools.length > 0 && tools.every(t => isToolSelected(t));
+}
+
+function toggleAllCategory(category: string) {
+  const tools = toolCategories.value[category] ?? [];
+  const allSelected = isAllCategorySelected(category);
+  const updated = { ...toolModes.value };
+  for (const tool of tools) {
+    if (allSelected) {
+      delete updated[tool];
+      expandedRules.value.delete(tool);
+    } else if (!(tool in updated)) {
+      updated[tool] = { mode: DEFAULT_TOOL_MODES[tool] ?? 'requires_approval' };
+    }
+  }
+  toolModes.value = updated;
+  emitSelected();
+}
+
+// ── Per-tool mode helpers ──────────────────────────────────────
+
+function getToolMode(toolName: string): 'auto' | 'requires_approval' {
+  const policy = toolModes.value[toolName];
+  if (!policy) return DEFAULT_TOOL_MODES[toolName] ?? 'requires_approval';
+  if (isSimplePolicy(policy)) {
+    const m = policy.mode;
+    return (m === 'auto' || m === 'requires_approval') ? m : 'requires_approval';
+  }
+  // Rules-based: read first rule's mode
+  const ruleMode = policy.rules[0]?.mode;
+  return (ruleMode === 'auto' || ruleMode === 'requires_approval') ? ruleMode : 'requires_approval';
 }
 
 function hasRules(toolName: string): boolean {
@@ -110,21 +148,9 @@ function getRules(toolName: string): AuthRule[] {
   return [];
 }
 
-function setToolMode(toolName: string, mode: ToolMode) {
-  const updated = { ...toolModes.value };
-  // If mode matches wildcard, remove the explicit entry
-  if (mode === wildcardMode.value && !hasRules(toolName)) {
-    delete updated[toolName];
-  } else {
-    updated[toolName] = { mode };
-  }
-  toolModes.value = updated;
-  emitPerTool();
-}
-
-function setWildcardMode(mode: ToolMode) {
-  wildcardMode.value = mode;
-  emitPerTool();
+function setToolMode(toolName: string, mode: 'auto' | 'requires_approval') {
+  toolModes.value = { ...toolModes.value, [toolName]: { mode } };
+  emitSelected();
 }
 
 function toggleRules(toolName: string) {
@@ -132,13 +158,13 @@ function toggleRules(toolName: string) {
     expandedRules.value.delete(toolName);
   } else {
     expandedRules.value.add(toolName);
-    // Ensure there's at least one rule
     if (!hasRules(toolName)) {
       const currentMode = getToolMode(toolName);
       toolModes.value = {
         ...toolModes.value,
         [toolName]: { rules: [{ mode: currentMode }] },
       };
+      emitSelected();
     }
   }
 }
@@ -146,36 +172,41 @@ function toggleRules(toolName: string) {
 function addRule(toolName: string) {
   const rules = [...getRules(toolName), { mode: 'requires_approval' as ToolMode }];
   toolModes.value = { ...toolModes.value, [toolName]: { rules } };
-  emitPerTool();
+  emitSelected();
 }
 
 function removeRule(toolName: string, index: number) {
-  const rules = getRules(toolName).filter((_, i) => i !== index);
+  const existing = getRules(toolName);
+  const rules = existing.filter((_, i) => i !== index);
   if (rules.length === 0) {
-    // Convert back to simple mode
-    const updated = { ...toolModes.value };
-    delete updated[toolName];
-    toolModes.value = updated;
+    const ruleMode = existing[index]?.mode;
+    const mode =
+      ruleMode === 'auto' || ruleMode === 'requires_approval'
+        ? ruleMode
+        : (DEFAULT_TOOL_MODES[toolName] ?? 'requires_approval');
+    toolModes.value = { ...toolModes.value, [toolName]: { mode } };
     expandedRules.value.delete(toolName);
   } else {
     toolModes.value = { ...toolModes.value, [toolName]: { rules } };
   }
-  emitPerTool();
+  emitSelected();
 }
 
 function updateRuleMode(toolName: string, index: number, mode: ToolMode) {
   const rules = [...getRules(toolName)];
   rules[index] = { ...rules[index], mode };
   toolModes.value = { ...toolModes.value, [toolName]: { rules } };
-  emitPerTool();
+  emitSelected();
 }
 
 function updateRuleScope(toolName: string, index: number, scope: ScopeCondition | undefined) {
   const rules = [...getRules(toolName)];
   rules[index] = { ...rules[index], scope };
   toolModes.value = { ...toolModes.value, [toolName]: { rules } };
-  emitPerTool();
+  emitSelected();
 }
+
+// ── Preset switching ────────────────────────────────────────────
 
 function setPreset(p: PresetMode) {
   preset.value = p;
@@ -183,55 +214,52 @@ function setPreset(p: PresetMode) {
     emit('update:modelValue', { '*': { mode: 'auto' } });
   } else if (p === 'all-approval') {
     emit('update:modelValue', { '*': { mode: 'requires_approval' } });
+  } else {
+    // selected — emit current toolModes without wildcard
+    emitSelected();
   }
-  // per-tool emits on individual changes
 }
 
-function emitPerTool() {
-  const result: Record<string, ToolPolicy> = {
-    '*': { mode: wildcardMode.value },
-  };
+function emitSelected() {
+  const result: Record<string, ToolPolicy> = {};
   for (const [name, policy] of Object.entries(toolModes.value)) {
-    if (name === '*') continue;
     result[name] = policy;
   }
   emit('update:modelValue', result);
 }
 
-function setAllCategory(category: string, mode: ToolMode) {
+// ── Quick actions ────────────────────────────────────────────────
+
+function setAllCategory(category: string, mode: 'auto' | 'requires_approval') {
   const tools = toolCategories.value[category];
   if (!tools) return;
   const updated = { ...toolModes.value };
   for (const tool of tools) {
-    if (mode === wildcardMode.value) {
-      delete updated[tool];
-    } else {
-      updated[tool] = { mode };
-    }
+    updated[tool] = { mode };
   }
   toolModes.value = updated;
-  emitPerTool();
+  emitSelected();
 }
 
 function resetDefaults() {
   const updated: Record<string, ToolPolicy> = {};
   for (const [tool, mode] of Object.entries(DEFAULT_TOOL_MODES)) {
-    if (mode !== wildcardMode.value) {
-      updated[tool] = { mode };
-    }
+    updated[tool] = { mode };
   }
   toolModes.value = updated;
-  emitPerTool();
+  emitSelected();
 }
 
-// Sync from parent
+// ── Sync from parent ─────────────────────────────────────────────
+
 watch(() => props.modelValue, (val) => {
   const detected = detectPreset(val);
-  if (detected !== preset.value && preset.value !== 'per-tool') {
+  if (detected !== preset.value && preset.value !== 'selected') {
     preset.value = detected;
   }
-  toolModes.value = { ...val };
-  initFromValue();
+  if (detected === 'selected') {
+    toolModes.value = stripWildcard(val);
+  }
 }, { deep: true });
 </script>
 
@@ -240,37 +268,27 @@ watch(() => props.modelValue, (val) => {
     <!-- Preset radios -->
     <div class="space-y-1.5">
       <label class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
+        <input type="radio" value="selected" :checked="preset === 'selected'"
+               class="accent-legion-500" @change="setPreset('selected')" />
+        Selected tools only
+      </label>
+      <label class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
         <input type="radio" value="all-auto" :checked="preset === 'all-auto'"
                class="accent-legion-500" @change="setPreset('all-auto')" />
-        All tools — auto-approve
+        Grant all tools — auto-approve
       </label>
       <label class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
         <input type="radio" value="all-approval" :checked="preset === 'all-approval'"
                class="accent-legion-500" @change="setPreset('all-approval')" />
-        All tools — require approval
-      </label>
-      <label class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
-        <input type="radio" value="per-tool" :checked="preset === 'per-tool'"
-               class="accent-legion-500" @change="setPreset('per-tool')" />
-        Per-tool configuration
+        Grant all tools — require approval
       </label>
     </div>
 
-    <!-- Per-tool editor -->
-    <div v-if="preset === 'per-tool'" class="space-y-3 mt-3">
-      <!-- Wildcard default -->
-      <div class="flex items-center gap-3 p-2 bg-gray-900 rounded border border-gray-700">
-        <span class="text-sm font-mono text-gray-300 w-40">* (default)</span>
-        <div class="flex gap-1">
-          <button v-for="m in (['auto', 'requires_approval', 'deny'] as const)" :key="m"
-                  class="px-2 py-0.5 text-xs rounded transition-colors"
-                  :class="wildcardMode === m
-                    ? 'bg-legion-600 text-white'
-                    : 'bg-gray-700 text-gray-400 hover:bg-gray-600'"
-                  type="button" @click="setWildcardMode(m)">
-            {{ m === 'requires_approval' ? 'approval' : m }}
-          </button>
-        </div>
+    <!-- Selected tools editor -->
+    <div v-if="preset === 'selected'" class="space-y-3 mt-3">
+      <!-- Summary -->
+      <div class="text-xs text-gray-500">
+        {{ selectedCount }} tool{{ selectedCount === 1 ? '' : 's' }} selected
       </div>
 
       <!-- Quick actions -->
@@ -285,36 +303,49 @@ watch(() => props.modelValue, (val) => {
 
       <!-- Tool categories -->
       <details v-for="(tools, category) in toolCategories" :key="category" class="group">
-        <summary class="text-xs font-medium text-gray-400 uppercase tracking-wide cursor-pointer
-                        select-none hover:text-gray-300 py-1">
-          {{ category }} ({{ tools.length }})
+        <summary class="flex items-center justify-between text-xs font-medium text-gray-400
+                        uppercase tracking-wide cursor-pointer select-none hover:text-gray-300 py-1">
+          <span>{{ category }} ({{ tools.length }})</span>
+          <button type="button"
+                  class="text-gray-600 hover:text-gray-400 normal-case tracking-normal font-normal"
+                  @click.stop="toggleAllCategory(category as string)">
+            {{ isAllCategorySelected(category as string) ? 'Deselect all' : 'Select all' }}
+          </button>
         </summary>
+
         <div class="space-y-1 mt-1 ml-2">
-          <div v-for="tool in tools" :key="tool">
+          <div v-for="tool in tools" :key="tool" :data-tool="tool">
             <!-- Tool row -->
-            <div class="flex items-center gap-2 py-0.5">
-              <span class="text-xs font-mono text-gray-400 w-40 truncate" :title="tool">{{ tool }}</span>
-              <div class="flex gap-1">
-                <button v-for="m in (['auto', 'requires_approval', 'deny'] as const)" :key="m"
+            <label class="flex items-center gap-2 py-0.5 cursor-pointer">
+              <input type="checkbox"
+                     :checked="isToolSelected(tool)"
+                     class="accent-legion-500 shrink-0"
+                     @change="toggleTool(tool, ($event.target as HTMLInputElement).checked)" />
+              <span class="text-xs font-mono text-gray-400 w-36 truncate" :title="tool">{{ tool }}</span>
+
+              <!-- Auth mode toggle (only when selected) -->
+              <div v-if="isToolSelected(tool)" class="flex gap-1">
+                <button v-for="m in (['auto', 'requires_approval'] as const)" :key="m"
                         class="px-1.5 py-0.5 text-xs rounded transition-colors"
-                        :class="getToolMode(tool) === m && !isDefaultMode(tool)
+                        :class="getToolMode(tool) === m
                           ? 'bg-legion-600 text-white'
-                          : getToolMode(tool) === m && isDefaultMode(tool)
-                            ? 'bg-gray-700 text-gray-500 ring-1 ring-gray-600'
-                            : 'bg-gray-800 text-gray-500 hover:bg-gray-700'"
+                          : 'bg-gray-800 text-gray-500 hover:bg-gray-700'"
                         type="button" @click="setToolMode(tool, m)">
                   {{ m === 'requires_approval' ? 'approval' : m }}
                 </button>
               </div>
-              <span v-if="isDefaultMode(tool)" class="text-xs text-gray-600">(default)</span>
-              <button type="button" class="text-xs text-gray-600 hover:text-gray-400 ml-auto"
+
+              <!-- Rules toggle (only when selected) -->
+              <button v-if="isToolSelected(tool)" type="button"
+                      class="text-xs text-gray-600 hover:text-gray-400 ml-auto"
                       @click="toggleRules(tool)">
                 {{ hasRules(tool) ? '▼ rules' : '+ rules' }}
               </button>
-            </div>
+            </label>
 
-            <!-- Scope rules editor (inline) -->
-            <div v-if="expandedRules.has(tool)" class="ml-4 mb-2 mt-1 space-y-1.5
+            <!-- Scope rules editor (inline, only when selected + expanded) -->
+            <div v-if="isToolSelected(tool) && expandedRules.has(tool)"
+                 class="ml-6 mb-2 mt-1 space-y-1.5
                         p-2 bg-gray-900/50 border border-gray-700/50 rounded text-xs">
               <div v-for="(rule, ri) in getRules(tool)" :key="ri"
                    class="flex items-start gap-2 p-1.5 bg-gray-800 rounded">

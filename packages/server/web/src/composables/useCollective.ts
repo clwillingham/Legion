@@ -80,7 +80,7 @@ export type ApprovalAuthority =
 
 export interface Participant {
   id: string;
-  type: 'agent' | 'user' | 'mock';
+  type: 'agent' | 'user' | 'mock' | 'service';
   name: string;
   description: string;
   status: 'active' | 'retired';
@@ -92,6 +92,11 @@ export interface Participant {
   createdBy?: string;
   createdAt?: string;
   medium?: { type: string; config?: Record<string, unknown> };
+  serviceType?: string;
+  serviceConfig?: Record<string, unknown>;
+  canReceive?: boolean;
+  autoStart?: boolean;
+  sessionName?: string;
 }
 
 // ============================================================
@@ -107,6 +112,18 @@ export interface AgentFormData {
   tools: Record<string, ToolPolicy>;
   approvalAuthority?: ApprovalAuthority;
   runtimeConfig?: RuntimeOverrides;
+}
+
+export interface ServiceFormData {
+  id: string;
+  name: string;
+  description: string;
+  serviceType: string;
+  serviceConfig: Record<string, unknown>;
+  canReceive: boolean;
+  autoStart: boolean;
+  tools: Record<string, ToolPolicy>;
+  approvalAuthority?: ApprovalAuthority;
 }
 
 // ============================================================
@@ -146,6 +163,17 @@ export function useCollective() {
     return result;
   }
 
+  async function createService(data: ServiceFormData): Promise<Participant> {
+    const config = {
+      ...data,
+      type: 'service' as const,
+      status: 'active' as const,
+    };
+    const result = await api.post<Participant>('/collective/participants', config);
+    await loadParticipants();
+    return result;
+  }
+
   async function updateParticipant(id: string, updates: Partial<Participant>): Promise<Participant> {
     const result = await api.put<Participant>(`/collective/participants/${id}`, updates);
     await loadParticipants();
@@ -162,6 +190,7 @@ export function useCollective() {
     loadParticipants,
     getParticipant,
     createAgent,
+    createService,
     updateParticipant,
     retireParticipant,
   };

@@ -127,14 +127,12 @@ export const WorkspaceConfigSchema = z.object({
   /** Directory to scan for workspace-local tool JS modules. */
   toolsDir: z.string().default('./tools'),
 
-  /** Directory to scan for workspace-local trigger type JS modules. */
-  triggersDir: z.string().default('./triggers'),
-
-  /** Trigger daemon configuration. */
-  triggerDaemon: z.object({
-    enabled: z.boolean().default(false),
-    registryPath: z.string().default('.legion/triggers/registry.json'),
-    daemonTickMs: z.number().default(5000),
+  /** Services configuration. */
+  services: z.object({
+    /** Whether to start services on workspace initialization. */
+    enabled: z.boolean().default(true),
+    /** Directory to scan for workspace-local service type JS modules. */
+    servicesDir: z.string().default('./services'),
   }).default({}),
 
   /** Session startup strategy: 'new' always creates a fresh session, 'resume-if-blank' (default)
@@ -156,3 +154,4 @@ export type RuntimeLimits = z.infer<typeof RuntimeLimitsSchema>;
 export type AuthPolicy = z.infer<typeof AuthPolicySchema>;
 export type ProcessManagementConfig = z.infer<typeof ProcessManagementSchema>;
 export type ProviderConfigEntry = z.infer<typeof ProviderConfigSchema>;
+export type ServicesConfig = z.infer<typeof WorkspaceConfigSchema>['services'];

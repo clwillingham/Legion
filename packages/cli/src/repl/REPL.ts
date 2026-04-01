@@ -693,6 +693,7 @@ export class REPL {
       workspaceRoot: this.workspace.root,
       authEngine: this.authEngine,
       pendingApprovalRegistry: this.workspace.pendingApprovalRegistry,
+      skillRegistry: this.workspace.skillRegistry,
     };
   }
 }
