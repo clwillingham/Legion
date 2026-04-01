@@ -185,10 +185,12 @@ export class ServiceManager {
     instance: ServiceInstance,
     config: ServiceConfig,
     context: ServiceContext,
-    _abortController: AbortController,
+    abortController: AbortController,
   ): Promise<void> {
     try {
       await instance.run(context);
+      // If aborted, stop() handles cleanup and events
+      if (abortController.signal.aborted) return;
       this.instances.delete(config.id);
       this.options.eventBus.emit({
         type: 'service:stopped' as const,
@@ -198,6 +200,8 @@ export class ServiceManager {
         timestamp: new Date(),
       });
     } catch (error) {
+      // If aborted, stop() handles cleanup and events
+      if (abortController.signal.aborted) return;
       const err = error instanceof Error ? error : new Error(String(error));
       let errorAction: ErrorAction = { action: 'stop' };
 

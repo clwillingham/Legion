@@ -27,10 +27,15 @@ const MAX_ACTIVITY = 100;
 const runningServices = ref<Map<string, RunningServiceInfo>>(new Map());
 const serviceTypes = ref<ServiceTypeInfo[]>([]);
 const activity = ref<ServiceActivity[]>([]);
+let handlerRegistered = false;
 
-export function useServices() {
-  const api = useApi();
-  const { onMessage } = useWebSocket();
+function pushActivity(entry: ServiceActivity) {
+  activity.value = [entry, ...activity.value].slice(0, MAX_ACTIVITY);
+}
+
+function registerHandler(onMessage: (handler: (msg: WSMessage) => void) => () => void) {
+  if (handlerRegistered) return;
+  handlerRegistered = true;
 
   onMessage((msg: WSMessage) => {
     const data = msg.data;
@@ -77,10 +82,13 @@ export function useServices() {
       });
     }
   });
+}
 
-  function pushActivity(entry: ServiceActivity) {
-    activity.value = [entry, ...activity.value].slice(0, MAX_ACTIVITY);
-  }
+export function useServices() {
+  const api = useApi();
+  const { onMessage } = useWebSocket();
+
+  registerHandler(onMessage);
 
   async function loadServices(): Promise<void> {
     const result = await api.get<{ running: RunningServiceInfo[]; types: ServiceTypeInfo[] }>(
