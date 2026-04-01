@@ -11,6 +11,7 @@ import type {
   PendingApprovalRegistry,
   PendingApprovalRequest,
 } from '../authorization/PendingApprovalRegistry.js';
+import type { ServiceManager } from '../services/ServiceManager.js';
 
 // ============================================================
 // Runtime Context — passed to handleMessage()
@@ -65,6 +66,12 @@ export interface RuntimeContext {
    * locate and resume the right continuation.
    */
   pendingApprovalRegistry: PendingApprovalRegistry;
+
+  /**
+   * Service manager for accessing running service instances.
+   * Available when services are enabled in the workspace.
+   */
+  serviceManager?: ServiceManager;
 }
 
 // ============================================================
